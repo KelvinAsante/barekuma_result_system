@@ -257,6 +257,8 @@ a { color: inherit; text-decoration: none; }
 .class-bar-link:hover { background: #f7faf7; }
 .class-bar-link:focus-visible { outline: 2px solid rgba(43,135,86,.28); outline-offset: 2px; }
 .class-bar-label { display: flex; justify-content: space-between; margin-bottom: 7px; color: #758279; font-size: 10px; }
+.class-bar-label > span { display: grid; gap: 3px; }
+.class-bar-subjects { color: #96a199; font-size: 9px; font-weight: 400; line-height: 1.4; }
 .class-bar-label strong { color: #42554a; font-size: 10px; }
 .class-bar-track { height: 7px; overflow: hidden; border-radius: 99px; background: #f0f3ef; }
 .class-bar-track span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: linear-gradient(90deg, #37976e, #75c294); transition: width .3s ease; }
@@ -689,14 +691,23 @@ a { color: inherit; text-decoration: none; }
 .marks-autosave { min-height: 14px; color: #78877d; font-size: 9px; font-weight: 600; }
 .marks-autosave-saving, .marks-autosave-pending { color: #987024; }
 .marks-autosave-error { color: #a34f42; }
-.marks-table { min-width: 990px; }
-.marks-table th { background: #f7faf7; white-space: normal; line-height: 1.4; }
+.marks-table { min-width: 1540px; table-layout: fixed; }
+.marks-table th { position: sticky; top: 0; z-index: 3; background: #f7faf7; font-size: 13px; font-weight: 800; letter-spacing: .015em; text-transform: uppercase; white-space: normal; line-height: 1.25; }
 .marks-table td { vertical-align: middle; }
+.marks-table td.marks-calculated { background: #f0f7f1; color: #355a40; }
 .marks-table tbody tr:nth-child(even) { background: #fbfdfb; }
 .marks-table tbody tr:hover { background: #f5faf6; }
 .marks-table tbody td { border-bottom-color: #e9f0e9; }
-.marks-student-col { position: sticky; left: 0; z-index: 1; min-width: 170px; background: #fff; }
-.marks-table thead .marks-student-col { z-index: 2; background: #fbfcfb; }
+.marks-table th:first-child, .marks-table td:first-child { position: sticky; left: 0; z-index: 4; width: 56px; min-width: 56px; background: #fff; }
+.marks-student-col { position: sticky; left: 56px; z-index: 2; width: 230px; min-width: 230px; background: #fff; }
+.marks-table thead .marks-student-col { z-index: 5; background: #f7faf7; }
+.marks-table th:nth-child(3), .marks-table th:nth-child(4), .marks-table th:nth-child(5), .marks-table th:nth-child(6) { width: 125px; }
+.marks-table th:nth-child(7) { width: 95px; }
+.marks-table th:nth-child(8) { width: 165px; }
+.marks-table th:nth-child(9) { width: 175px; }
+.marks-table th:nth-child(10) { width: 80px; }
+.marks-table th:nth-child(11) { width: 145px; }
+.marks-table th:nth-child(12) { width: 160px; }
 .marks-student-col strong { display: block; color: #43544a; font-size: 9px; }
 .marks-student-col small, .results-student-id { display: block; margin-top: 4px; color: #97a39a; font-size: 8px; font-weight: 400; }
 .mark-input { width: 76px; height: 38px; padding: 4px 6px; border: 1px solid #dce8dd; border-radius: 5px; outline: 0; background: #fff; color: #304238; font-size: 13px; font-weight: 600; text-align: center; }
@@ -730,23 +741,22 @@ a { color: inherit; text-decoration: none; }
   .marks-file-actions { flex-wrap: wrap; justify-content: flex-start; }
   .marks-file-actions .button { flex: 1 1 145px; justify-content: center; }
   .marks-autosave { font-size: 12px; }
-  .marks-table-scroll { overflow: visible; }
-  .marks-table { display: block; min-width: 0; }
-  .marks-table thead { display: none; }
-  .marks-table tbody { display: grid; gap: 11px; padding: 0 11px 12px; }
-  .marks-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; border: 1px solid #e6eee7; border-radius: 10px; background: #fff; box-shadow: 0 2px 6px rgba(34, 69, 45, .04); }
-  .marks-table tbody tr:nth-child(even), .marks-table tbody tr:hover { background: #fff; }
-  .marks-table tbody td { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; border-bottom: 1px solid #edf2ed; color: #526357; font-size: 12px; white-space: normal; }
-  .marks-table tbody td[data-label]::before { content: attr(data-label); color: #718077; font-size: 12px; font-weight: 600; line-height: 1.3; }
-  .marks-table tbody td.marks-student-col { position: static; grid-column: 1 / -1; min-width: 0; padding: 13px; background: #f7faf7; }
-  .marks-table tbody td.marks-student-col strong { font-size: 14px; }
-  .marks-table tbody td.marks-student-col small { font-size: 11px; }
-  .marks-table tbody td:last-child { grid-column: 1 / -1; align-items: flex-start; flex-wrap: wrap; }
-  .marks-table tbody td[colspan] { grid-column: 1 / -1; display: block; }
-  .marks-table .mark-input { flex: 0 0 90px; width: 90px; height: 44px; padding: 5px 8px; border-radius: 7px; font-size: 17px; }
-  .marks-table .mark-total { font-size: 15px; }
-  .marks-table .status-badge { font-size: 10px; }
-  .marks-table .returned-comment { max-width: 100%; font-size: 11px; }
+  .marks-table-scroll { max-height: 66vh; overflow: auto; overscroll-behavior: contain; border-radius: 8px; }
+  .marks-table { display: table; min-width: 1540px; }
+  .marks-table thead { display: table-header-group; }
+  .marks-table tbody { display: table-row-group; }
+  .marks-table tbody tr { display: table-row; }
+  .marks-table tbody td { display: table-cell; padding: 12px 9px; color: #43544a; font-size: 16px; white-space: nowrap; }
+  .marks-table tbody td[data-label]::before { content: none; }
+  .marks-table tbody td.marks-student-col { position: sticky; left: 56px; min-width: 230px; background: #fff; }
+  .marks-table tbody td.marks-student-col strong { font-size: 16px; }
+  .marks-table tbody td.marks-student-col small { font-size: 13px; }
+  .marks-table .mark-input { width: 96px; height: 50px; border-radius: 8px; font-size: 20px; }
+  .marks-table th { padding: 14px 9px; font-size: 16px; }
+  .marks-table th small { font-size: 14px; }
+  .marks-table .marks-position { font-size: 20px; }
+  .marks-table .marks-grade { font-size: 15px; }
+  .marks-scroll-hint { display: block; }
   .exam-table-footer { align-items: flex-start; }
 }
 
@@ -754,13 +764,11 @@ a { color: inherit; text-decoration: none; }
   .exam-summary { gap: 8px; }
   .exam-table-footer { flex-wrap: wrap; }
   .marks-file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .marks-file-actions .button { min-height: 42px; padding: 0 7px; font-size: 11px; }
-  .marks-table tbody { padding-right: 8px; padding-left: 8px; }
-  .marks-table tbody tr { grid-template-columns: minmax(0, 1fr); }
-  .marks-table tbody td.marks-student-col, .marks-table tbody td:last-child { grid-column: 1; }
-  .marks-table tbody td[data-label] { min-height: 62px; padding: 9px 12px; }
-  .marks-table tbody td[data-label]::before { max-width: 60%; font-size: 13px; }
-  .marks-table .mark-input { flex-basis: 100px; width: 100px; height: 46px; font-size: 18px; }
+  .marks-file-actions .button { min-height: 46px; padding: 0 7px; font-size: 13px; }
+  .marks-table { min-width: 1540px; }
+  .marks-table th:first-child, .marks-table td:first-child { width: 54px; min-width: 54px; }
+  .marks-student-col, .marks-table tbody td.marks-student-col { left: 54px; width: 210px; min-width: 210px; }
+  .marks-table .mark-input { width: 100px; height: 52px; font-size: 21px; }
 }
 
 .student-delete-button { display: inline-flex; min-height: 29px; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid #f0d7d3; border-radius: 6px; background: #fff8f6; color: #a34f42; font-size: 9px; font-weight: 700; white-space: nowrap; }
@@ -868,4 +876,331 @@ a { color: inherit; text-decoration: none; }
   .reports-page { max-width: none; }
   .report-panel { break-inside: avoid; border: 1px solid #ddd; box-shadow: none; }
   .report-panel .students-toolbar { padding: 9px 12px; }
+}
+
+.teacher-classes-page, .teacher-roster-page, .settings-page { max-width: 1280px; margin: 0 auto; }
+.teacher-class-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.teacher-assignment-card { display: flex; min-width: 0; min-height: 235px; flex-direction: column; align-items: flex-start; gap: 9px; padding: 18px; border: 1px solid #e5eee6; border-radius: 12px; background: #fff; box-shadow: 0 3px 12px rgba(34, 69, 45, .05); transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease; }
+.teacher-assignment-card:hover { transform: translateY(-2px); border-color: #9ac5a5; box-shadow: 0 7px 20px rgba(34, 69, 45, .1); }
+.teacher-assignment-label { color: #839188; font-size: 9px; font-weight: 800; letter-spacing: .09em; }
+.teacher-assignment-class { color: #304238; font-family: Manrope, sans-serif; font-size: 25px; font-weight: 800; }
+.teacher-assignment-count { color: #718077; font-size: 11px; }
+.teacher-assignment-subject-title { margin-top: 7px; color: #627568; font-size: 10px; font-weight: 700; }
+.teacher-assignment-subjects { display: flex; flex-wrap: wrap; gap: 6px; }
+.teacher-subject-chip { padding: 5px 8px; border: 1px solid #e2eee4; border-radius: 99px; background: #f5faf6; color: #39704b; font-size: 10px; font-weight: 600; }
+.teacher-assignment-open { display: flex; align-items: center; gap: 5px; margin-top: auto; padding-top: 9px; color: #28774c; font-size: 11px; font-weight: 700; }
+.teacher-assignment-card-loading { justify-content: center; }
+.teacher-roster-panel { overflow: hidden; }
+.teacher-roster-toolbar { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #edf1ed; }
+.teacher-roster-back { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; color: #347b50; font-size: 11px; font-weight: 700; }
+.teacher-roster-search { flex: 1; max-width: 360px; }
+.teacher-roster-list { padding: 4px 18px; }
+.teacher-roster-student { display: flex; min-height: 58px; align-items: center; gap: 12px; border-bottom: 1px solid #f0f3f0; }
+.teacher-roster-number { width: 25px; color: #8d9991; font-size: 10px; text-align: center; }
+.teacher-roster-avatar { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: #edf6ef; color: #347b50; font-size: 11px; font-weight: 800; }
+.teacher-roster-name { display: grid; flex: 1; gap: 3px; min-width: 0; }
+.teacher-roster-name strong { overflow: hidden; color: #43544a; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.teacher-roster-name small { color: #8d9991; font-size: 10px; }
+.settings-grade-guidance { margin: 0 18px 15px; color: #718077; font-size: 11px; line-height: 1.6; }
+.settings-grade-form { display: grid; grid-template-columns: minmax(110px, .7fr) repeat(2, minmax(120px, .6fr)) minmax(180px, 1fr) auto; align-items: end; gap: 11px; padding: 0 18px 18px; }
+.settings-grade-form .form-field { margin: 0; }
+.settings-grade-form .form-field > span { margin-bottom: 6px; }
+.settings-grade-form .form-field input { min-height: 38px; }
+.settings-grade-form-actions { display: flex; gap: 7px; }
+.settings-grade-form-actions .button { min-height: 38px; white-space: nowrap; }
+.settings-grade-table { min-width: 740px; }
+.settings-grade-table td:last-child { white-space: nowrap; }
+.results-toolbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.results-toolbar-actions .student-filters { flex-wrap: wrap; }
+.results-export-actions { display: flex; gap: 7px; }
+.results-export-actions .button { min-height: 35px; white-space: nowrap; }
+.sba-results-table { min-width: 1800px; }
+.sba-results-table th, .sba-results-table td { padding: 9px 8px; }
+.sba-results-table th { white-space: normal; line-height: 1.35; }
+.sba-results-table td { white-space: nowrap; }
+.marks-search { width: 220px; }
+.marks-search input { font-size: 11px; }
+.marks-table { min-width: 1750px; }
+.marks-table th { min-width: 92px; padding: 10px 8px; text-align: center; }
+.marks-table th small { display: block; margin-top: 4px; color: #728078; font-size: 10px; font-weight: 800; }
+.marks-table td { text-align: center; }
+.marks-table .marks-student-col { text-align: left; }
+.marks-table .marks-position { display: block; color: #327b52; font-size: 17px; font-weight: 800; }
+.marks-table .marks-grade { display: block; margin-top: 4px; color: #718077; font-size: 13px; font-weight: 700; }
+.marks-scroll-hint { display: none; margin: 8px 12px 0; color: #637568; font-size: 13px; font-weight: 600; }
+.marks-table td:first-child { min-width: 45px; color: #718077; font-size: 10px; }
+.marks-print-heading, .results-print-heading, .marks-print-signatures, .results-print-signatures { display: none; }
+.theme-toggle { display: inline-flex; min-height: 34px; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid #e5ebe5; border-radius: 8px; background: #fff; color: #526357; font-size: 10px; font-weight: 700; }
+.theme-toggle:hover { border-color: #a7c7ae; background: #f5faf6; color: #28774c; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e4ede7;
+  --muted: #9aa99f;
+  --green: #67b686;
+  --green-dark: #91d0a6;
+  --green-soft: #1d3829;
+  --line: #33443a;
+  --paper: #1b2821;
+  --bg: #111a15;
+  color: #e4ede7;
+  background: #111a15;
+}
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] .app-shell,
+:root[data-theme="dark"] .main-column,
+:root[data-theme="dark"] .page-content { background: #111a15; color: #e4ede7; }
+:root[data-theme="dark"] .sidebar,
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .student-summary-card,
+:root[data-theme="dark"] .profile-menu,
+:root[data-theme="dark"] .teacher-assignment-card,
+:root[data-theme="dark"] .student-modal,
+:root[data-theme="dark"] .review-modal { border-color: #33443a; background: #1b2821; color: #e4ede7; }
+:root[data-theme="dark"] .sidebar-brand-copy strong,
+:root[data-theme="dark"] .page-content h1,
+:root[data-theme="dark"] .page-content h2,
+:root[data-theme="dark"] .page-content h3,
+:root[data-theme="dark"] .profile-menu-summary strong,
+:root[data-theme="dark"] .teacher-assignment-class,
+:root[data-theme="dark"] .teacher-roster-name strong,
+:root[data-theme="dark"] .marks-student-col strong { color: #e4ede7; }
+:root[data-theme="dark"] .page-content p,
+:root[data-theme="dark"] .page-date,
+:root[data-theme="dark"] .student-summary-card span:not(.student-summary-icon),
+:root[data-theme="dark"] .teacher-assignment-count,
+:root[data-theme="dark"] .teacher-roster-name small { color: #aab8ae; }
+:root[data-theme="dark"] .nav-link,
+:root[data-theme="dark"] .profile-menu-item,
+:root[data-theme="dark"] .sidebar-user,
+:root[data-theme="dark"] .breadcrumb { color: #c0cdc4; }
+:root[data-theme="dark"] .nav-link:hover,
+:root[data-theme="dark"] .nav-link-active,
+:root[data-theme="dark"] .profile-menu-item:hover { background: #26382d; color: #a7dfb7; }
+:root[data-theme="dark"] .simple-table th { border-color: #34443a; background: #202e26; color: #aab8ae; }
+:root[data-theme="dark"] .simple-table td { border-color: #2e3e34; color: #c2cec5; }
+:root[data-theme="dark"] .marks-table .marks-student-col,
+:root[data-theme="dark"] .marks-table tbody tr,
+:root[data-theme="dark"] .marks-table tbody tr:nth-child(even),
+:root[data-theme="dark"] .marks-table tbody tr:hover { background: #1b2821; }
+:root[data-theme="dark"] .marks-table td.marks-calculated { background: #22362a; color: #d0e7d5; }
+:root[data-theme="dark"] .marks-table .marks-grade { color: #aab8ae; }
+:root[data-theme="dark"] .marks-table thead .marks-student-col { background: #202e26; }
+:root[data-theme="dark"] .marks-table th:first-child { background: #202e26; }
+:root[data-theme="dark"] .marks-table td:first-child { background: #1b2821; }
+:root[data-theme="dark"] .marks-table .marks-student-col small { color: #aab8ae; }
+:root[data-theme="dark"] .mark-input,
+:root[data-theme="dark"] .student-search,
+:root[data-theme="dark"] .select-filter,
+:root[data-theme="dark"] .form-field input,
+:root[data-theme="dark"] .form-field select,
+:root[data-theme="dark"] .form-field textarea,
+:root[data-theme="dark"] .theme-toggle { border-color: #405248; background: #152019; color: #e4ede7; }
+:root[data-theme="dark"] .student-search input,
+:root[data-theme="dark"] .form-field input::placeholder,
+:root[data-theme="dark"] .marks-table .mark-input { color: #e4ede7; }
+:root[data-theme="dark"] .teacher-subject-chip { border-color: #385341; background: #22392a; color: #b6e2c2; }
+:root[data-theme="dark"] .teacher-roster-student,
+:root[data-theme="dark"] .teacher-roster-toolbar { border-color: #33443a; }
+:root[data-theme="dark"] .teacher-roster-avatar { background: #263e2e; color: #a7dfb7; }
+:root[data-theme="dark"] .class-bar-subjects { color: #aab8ae; }
+:root[data-theme="dark"] .exam-tip { border-color: #385341; background: #1b3022; color: #c6d6c9; }
+:root[data-theme="dark"] .exam-tip-muted { background: #202b25; }
+:root[data-theme="dark"] .status-result-draft,
+:root[data-theme="dark"] .status-exam-draft,
+:root[data-theme="dark"] .status-result-none { background: #2b3730; color: #c1ccc4; }
+:root[data-theme="dark"] .button-outline { border-color: #405248; background: #1b2821; color: #c6d4ca; }
+:root[data-theme="dark"] .button-outline:hover { background: #26382d; }
+
+@media (max-width: 780px) {
+  .teacher-class-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .teacher-assignment-card { min-height: 205px; padding: 15px; }
+  .teacher-assignment-class { font-size: 23px; }
+  .teacher-assignment-subjects { gap: 5px; }
+  .teacher-subject-chip { font-size: 12px; }
+  .teacher-roster-toolbar { flex-wrap: wrap; padding: 12px; }
+  .teacher-roster-search { order: 3; width: 100%; max-width: none; }
+  .teacher-roster-student { min-height: 64px; }
+  .teacher-roster-name strong { font-size: 14px; }
+  .teacher-roster-name small { font-size: 12px; }
+  .settings-grade-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-grade-form-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .results-toolbar-actions { width: 100%; justify-content: flex-start; }
+  .results-toolbar-actions .student-filters { width: 100%; }
+  .results-toolbar-actions .select-filter { flex: 1 1 145px; }
+  .results-export-actions { width: 100%; }
+  .results-export-actions .button { flex: 1; justify-content: center; min-height: 42px; font-size: 14px; }
+  .marks-toolbar-actions { align-items: stretch; }
+  .marks-search { width: 100%; min-height: 42px; }
+  .marks-search input { font-size: 16px; }
+  .marks-file-actions .button { min-height: 44px; font-size: 13px; }
+  .sba-results-table th, .sba-results-table td { font-size: 13px; }
+  .page-content .status-badge, .page-content .record-count { font-size: 12px; }
+  .page-content .button, .page-content .nav-link { font-size: 14px; }
+  .page-content input, .page-content select, .page-content textarea { font-size: 16px; }
+  .page-content .eyebrow, .page-content .record-count { font-size: 11px; }
+}
+
+@media (max-width: 520px) {
+  .teacher-class-grid { grid-template-columns: minmax(0, 1fr); }
+  .teacher-assignment-card { min-height: 0; }
+  .teacher-assignment-class { font-size: 25px; }
+  .teacher-roster-list { padding: 4px 12px; }
+  .teacher-roster-student { gap: 9px; }
+  .settings-grade-form { grid-template-columns: minmax(0, 1fr); padding: 0 12px 14px; }
+  .settings-grade-form-actions { grid-column: 1; }
+  .settings-grade-guidance { margin-right: 12px; margin-left: 12px; font-size: 13px; }
+  .marks-table { min-width: 1540px; }
+  .marks-table .mark-input { width: 100px; height: 52px; font-size: 21px; }
+  .theme-toggle { width: 38px; justify-content: center; padding: 0; }
+  .theme-toggle span { display: none; }
+}
+
+@page { size: A4 landscape; margin: 7mm; }
+@media print {
+  .marks-page .marks-back,
+  .marks-page .page-heading-row,
+  .marks-page .student-toast,
+  .marks-page .students-error,
+  .marks-page .exam-tip,
+  .marks-page .exam-summary,
+  .marks-page .students-toolbar,
+  .marks-page .exam-table-footer,
+  .marks-page .marks-scroll-hint { display: none !important; }
+  .marks-page, .results-page { max-width: none; color: #111; }
+  .marks-print-heading, .results-print-heading { display: block !important; margin-bottom: 8px; text-align: center; }
+  .marks-print-heading h1, .results-print-heading h1 { margin: 0 0 3px; color: #111; font-size: 16pt; }
+  .marks-print-heading h2, .results-print-heading h2 { margin: 0 0 4px; color: #111; font-size: 10pt; }
+  .marks-print-heading p, .results-print-heading p { margin: 2px 0; color: #111; font-size: 8pt; }
+  .marks-page .marks-panel, .results-page .results-panel { overflow: visible; border: 0; box-shadow: none; }
+  .marks-page .marks-table-scroll, .results-page .table-scroll { overflow: visible !important; }
+  .marks-page .marks-table, .results-page .sba-results-table { display: table !important; width: 100% !important; min-width: 0 !important; table-layout: fixed; }
+  .marks-page .marks-table thead, .results-page .sba-results-table thead { display: table-header-group !important; }
+  .marks-page .marks-table tbody, .results-page .sba-results-table tbody { display: table-row-group !important; }
+  .marks-page .marks-table tr, .results-page .sba-results-table tr { display: table-row !important; }
+  .marks-page .marks-table th, .marks-page .marks-table td,
+  .results-page .sba-results-table th, .results-page .sba-results-table td { position: static !important; display: table-cell !important; min-width: 0 !important; padding: 3px 2px !important; border: 1px solid #777 !important; background: #fff !important; color: #111 !important; font-size: 6.3pt !important; text-align: center; white-space: normal !important; }
+  .marks-page .marks-table th small { color: #111; font-size: 6pt; }
+  .marks-page .marks-table .marks-student-col { width: 18%; text-align: left; }
+  .marks-page .marks-table .mark-input { width: auto; height: auto; padding: 0; border: 0; background: transparent; color: #111; font-size: 6.3pt; }
+  .marks-page .marks-table .marks-student-col strong,
+  .results-page .sba-results-table td strong { color: #111; font-size: 6.3pt; }
+  .results-page .results-toolbar-actions,
+  .results-page > .page-heading-row,
+  .results-page .students-toolbar,
+  .results-page .exam-summary,
+  .results-page .exam-tip,
+  .results-page .student-toast,
+  .results-page .students-error,
+  .results-page .exam-table-footer,
+  .results-page .sba-results-table th:nth-child(14),
+  .results-page .sba-results-table td:nth-child(14),
+  .results-page .sba-results-table th:nth-child(15),
+  .results-page .sba-results-table td:nth-child(15),
+  .results-page .sba-results-table th:nth-child(16),
+  .results-page .sba-results-table td:nth-child(16),
+  .results-page .sba-results-table th:nth-child(17),
+  .results-page .sba-results-table td:nth-child(17) { display: none !important; }
+  .results-page .results-panel { overflow: visible; border: 0; box-shadow: none; }
+  .marks-print-signatures, .results-print-signatures { display: flex !important; justify-content: space-between; gap: 30px; margin-top: 28px; color: #111; font-size: 8pt; }
+  .marks-print-signatures span, .results-print-signatures span { flex: 1; }
+  .marks-page .marks-table tbody tr, .results-page .sba-results-table tbody tr { break-inside: avoid; }
+}
+
+@media screen and (max-width: 900px) {
+  .sidebar {
+    z-index: 40;
+    width: min(86vw, 290px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-105%);
+    transition: transform .22s ease;
+  }
+  .sidebar-open { transform: translateX(0); }
+  .sidebar-close { display: grid; place-items: center; }
+  .sidebar-backdrop { position: fixed; inset: 0; z-index: 30; display: block; border: 0; background: rgba(26,41,33,.35); }
+  .main-column { min-width: 0; margin-left: 0; }
+  .mobile-menu { display: grid; place-items: center; }
+  .page-content { width: 100%; min-width: 0; padding: 25px clamp(16px, 3vw, 28px) 36px; }
+  .topbar { padding-right: clamp(16px, 3vw, 28px); padding-left: clamp(16px, 3vw, 28px); }
+  .stats-grid, .catalog-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .student-summary, .exam-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .student-year-card, .exam-year-card, .catalog-total-card { grid-column: 1 / -1; }
+  .academic-overview { grid-template-columns: minmax(0, 1fr); }
+  .teacher-class-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-grade-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-grade-form-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .results-toolbar-actions { width: 100%; justify-content: flex-start; }
+  .results-toolbar-actions .student-filters { width: 100%; }
+  .results-toolbar-actions .select-filter { flex: 1 1 160px; }
+  .results-export-actions { width: 100%; }
+  .results-export-actions .button { flex: 1; justify-content: center; min-height: 44px; }
+  .report-toolbar { flex-wrap: wrap; }
+  .report-period { width: 100%; margin-left: 0; }
+  .marks-table-scroll { width: 100%; max-width: 100%; max-height: 70vh; overflow: auto; overscroll-behavior: contain; }
+  .marks-file-actions { flex-wrap: wrap; }
+  .login-page { grid-template-columns: minmax(0, 1fr); }
+  .login-brand-panel { display: none; }
+  .login-form-panel { min-height: 100vh; padding: 35px 24px 70px; }
+  .mobile-login-brand { display: flex; margin-bottom: 38px; }
+  .login-form-wrap { width: min(100%, 430px); }
+}
+
+@media screen and (max-width: 780px) {
+  .page-content { padding: 21px 16px 32px; }
+  .simple-table:not(.marks-table) th { padding: 12px 10px; font-size: 12px; }
+  .simple-table:not(.marks-table) td { padding: 13px 10px; font-size: 13px; }
+  .page-content .button,
+  .page-content .pagination-button,
+  .page-content .student-class-tab,
+  .page-content .catalog-tab { min-height: 44px; font-size: 14px; }
+  .page-content .student-search,
+  .page-content .select-filter { min-height: 44px; }
+  .page-content .select-filter select { font-size: 16px; }
+  .student-search input { font-size: 16px; }
+  .catalog-tabs { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .catalog-tab { flex: 0 0 auto; }
+  .students-pagination { flex-wrap: wrap; }
+  .teacher-roster-toolbar { flex-wrap: wrap; }
+  .teacher-roster-search { order: 3; width: 100%; max-width: none; }
+  .auth-form input, .signup-input-wrap input,
+  .signup-fields .form-field input, .signup-fields .form-field select { font-size: 16px; }
+  .auth-form .input-wrap, .signup-input-wrap { min-height: 48px; }
+}
+
+@media screen and (max-width: 520px) {
+  .page-content { padding: 18px 12px 28px; }
+  .topbar { height: 56px; padding-right: 12px; padding-left: 12px; }
+  .breadcrumb > span:first-child, .breadcrumb-divider { display: none; }
+  .topbar-right { gap: 8px; }
+  .stats-grid, .catalog-stats { gap: 8px; }
+  .student-summary, .exam-summary { gap: 8px; }
+  .student-summary-card { min-width: 0; padding: 11px; }
+  .student-summary-card span:not(.student-summary-icon) { font-size: 11px; }
+  .section-title-row { align-items: flex-start; gap: 8px; }
+  .students-toolbar { padding: 14px 12px; }
+  .students-toolbar-title { min-width: 0; flex-wrap: wrap; }
+  .student-filters { width: 100%; }
+  .student-filters .select-filter { flex: 1 1 100%; }
+  .students-error { align-items: flex-start; flex-direction: column; margin-right: 12px; margin-left: 12px; }
+  .students-error .button { align-self: flex-start; }
+  .students-pagination { align-items: flex-start; padding: 12px; }
+  .students-pagination > div { width: 100%; }
+  .students-pagination .pagination-button { flex: 1; justify-content: center; }
+  .modal-backdrop { align-items: flex-start; padding: 10px; }
+  .student-modal { width: 100%; max-height: calc(100dvh - 20px); padding: 18px 14px 15px; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions .button { flex: 1 1 130px; }
+  .teacher-class-grid { grid-template-columns: minmax(0, 1fr); }
+  .teacher-roster-toolbar { padding: 12px; }
+  .report-actions { width: 100%; flex-wrap: wrap; }
+  .report-actions .button, .report-actions .pagination-button { flex: 1; justify-content: center; min-height: 44px; }
+  .report-toolbar .select-filter { width: 100%; justify-content: space-between; }
+  .report-toolbar .select-filter select { max-width: 65%; }
+  .signup-page { padding: 10px 8px; }
+  .signup-card { padding: 15px 12px; }
+  .signup-heading h1 { font-size: 24px; }
+  .signup-assignments { padding: 12px; }
+  .signup-subject-options { grid-template-columns: minmax(0, 1fr); }
 }

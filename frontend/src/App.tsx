@@ -15,6 +15,7 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { TeacherSignupPage } from "./pages/TeacherSignupPage";
+import { SchoolSettingsPage } from "./pages/SchoolSettingsPage";
 
 export function App() {
   return (
@@ -37,6 +38,7 @@ export function App() {
             <Route path="teachers" element={<TeachersPage />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="settings" element={<SchoolSettingsPage />} />
             <Route path="*" element={<ModulePage />} />
           </Route>
         </Route>

@@ -58,6 +58,9 @@ export function ExaminationsPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [filterYear, setFilterYear] = useState("");
+  const [filterTerm, setFilterTerm] = useState("");
+  const [filterClass, setFilterClass] = useState("");
+  const [filterSubject, setFilterSubject] = useState("");
   const [filterStatus, setFilterStatus] = useState<ExamStatus | "">("");
   const [name, setName] = useState("");
   const [yearId, setYearId] = useState("");
@@ -113,8 +116,16 @@ export function ExaminationsPage() {
   const termNames = useMemo(() => new Map(terms.map((item) => [item.id, termTitle(item.number)])), [terms]);
   const filteredExams = exams.filter((exam) =>
     (!filterYear || exam.academic_year_id === filterYear)
+    && (!filterTerm || exam.term_id === filterTerm)
+    && (!filterClass || exam.class_id === filterClass)
+    && (!filterSubject || exam.subject_id === filterSubject)
     && (!filterStatus || exam.status === filterStatus),
   );
+  const filteredTerms = terms.filter((term) => !filterYear || term.academic_year_id === filterYear);
+  const teacherClassIds = new Set(exams.map((exam) => exam.class_id));
+  const teacherSubjectIds = new Set(exams.map((exam) => exam.subject_id));
+  const selectableClasses = classes.filter((schoolClass) => schoolClass.is_active && (!isTeacher || teacherClassIds.has(schoolClass.id)));
+  const selectableSubjects = subjects.filter((subject) => subject.is_active && (!isTeacher || teacherSubjectIds.has(subject.id)));
   const openCount = exams.filter((exam) => exam.status === "open").length;
   const activeClasses = classes.filter((schoolClass) => schoolClass.is_active);
   const activeSubjects = subjects.filter((subject) => subject.is_active);
@@ -158,7 +169,7 @@ export function ExaminationsPage() {
     setSaving(false);
     if (insertError) {
       setError(insertError.code === "23505"
-        ? "This exam name already exists for at least one selected class and subject. No examinations were created; choose another name or narrower selections."
+        ? "An examination already exists for at least one selected class, subject, academic year, and term. Only one SBA register is allowed per class-subject-term."
         : insertError.message);
       return;
     }
@@ -241,9 +252,27 @@ export function ExaminationsPage() {
           <div className="student-filters exam-filters">
             <label className="select-filter">
               <CalendarDays size={14} />
-              <select aria-label="Filter by academic year" value={filterYear} onChange={(event) => setFilterYear(event.target.value)}>
+              <select aria-label="Filter by academic year" value={filterYear} onChange={(event) => { setFilterYear(event.target.value); setFilterTerm(""); }}>
                 <option value="">All academic years</option>
                 {years.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_active ? " · Active" : ""}</option>)}
+              </select>
+            </label>
+            <label className="select-filter">
+              <select aria-label="Filter by term" value={filterTerm} onChange={(event) => setFilterTerm(event.target.value)}>
+                <option value="">All terms</option>
+                {filteredTerms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}
+              </select>
+            </label>
+            <label className="select-filter">
+              <select aria-label="Filter by class" value={filterClass} onChange={(event) => setFilterClass(event.target.value)}>
+                <option value="">All assigned classes</option>
+                {selectableClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}
+              </select>
+            </label>
+            <label className="select-filter">
+              <select aria-label="Filter by subject" value={filterSubject} onChange={(event) => setFilterSubject(event.target.value)}>
+                <option value="">All assigned subjects</option>
+                {selectableSubjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
               </select>
             </label>
             <label className="select-filter">

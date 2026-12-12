@@ -10,6 +10,8 @@ import {
   LogOut,
   Menu,
   Settings,
+  Moon,
+  Sun,
   UserRound,
   UsersRound,
   X,
@@ -72,6 +74,9 @@ export function AppLayout() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    window.localStorage.getItem("barekuma-theme") === "dark" ? "dark" : "light",
+  );
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
 
@@ -84,6 +89,11 @@ export function AppLayout() {
     document.addEventListener("mousedown", closeProfileMenu);
     return () => document.removeEventListener("mousedown", closeProfileMenu);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("barekuma-theme", theme);
+  }, [theme]);
 
   if (!profile) return null;
   const name = profile.full_name || profile.email;
@@ -173,6 +183,16 @@ export function AppLayout() {
             </div>
           </div>
           <div className="topbar-right">
+            <button
+              className="theme-toggle"
+              type="button"
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+              <span>{theme === "dark" ? "Light" : "Dark"}</span>
+            </button>
             <span className="topbar-date">{new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</span>
             <div className="profile-menu-wrap" ref={profileMenuRef}>
               <button

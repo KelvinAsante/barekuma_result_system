@@ -9,6 +9,7 @@ import {
   ToggleLeft,
   ToggleRight,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 
@@ -127,6 +128,7 @@ export function ClassesSubjectsPage() {
   }
 
   if (!profile) return null;
+  if (profile.role === "teacher") return <TeacherClassesView />;
 
   return (
     <section className="catalog-page">
@@ -258,6 +260,106 @@ export function ClassesSubjectsPage() {
           <ChevronRight size={14} /> Deactivated classes remain available in historical examination records.
         </p>
       </div>
+    </section>
+  );
+}
+
+type TeacherAssignment = { class_id: string; subject_id: string; academic_year_id: string };
+type AssignedClassCard = {
+  id: string;
+  name: string;
+  studentCount: number;
+  subjects: string[];
+};
+
+function teacherClassLabel(name: string) {
+  const formMatch = name.match(/^(?:JHS|Form)\s*([123])$/i);
+  return formMatch ? `Form ${formMatch[1]}` : name;
+}
+
+function TeacherClassesView() {
+  const [classes, setClasses] = useState<AssignedClassCard[]>([]);
+  const [yearName, setYearName] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadAssignments = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { data: year, error: yearError } = await supabase
+        .from("academic_years")
+        .select("id, name")
+        .eq("is_active", true)
+        .maybeSingle();
+      if (yearError) throw new Error(yearError.message);
+      setYearName(year?.name ?? "");
+      if (!year) {
+        setClasses([]);
+        return;
+      }
+
+      const { data: assignments, error: assignmentsError } = await supabase
+        .from("teacher_assignments")
+        .select("class_id, subject_id, academic_year_id")
+        .eq("academic_year_id", year.id);
+      if (assignmentsError) throw new Error(assignmentsError.message);
+      const rows = (assignments ?? []) as TeacherAssignment[];
+      if (!rows.length) {
+        setClasses([]);
+        return;
+      }
+
+      const classIds = [...new Set(rows.map((item) => item.class_id))];
+      const subjectIds = [...new Set(rows.map((item) => item.subject_id))];
+      const [classResult, subjectResult, enrolmentResult] = await Promise.all([
+        supabase.from("classes").select("id, name, display_order").in("id", classIds).order("display_order"),
+        supabase.from("subjects").select("id, name").in("id", subjectIds).order("name"),
+        supabase.from("student_enrollments").select("class_id").in("class_id", classIds).eq("academic_year_id", year.id).is("ended_on", null),
+      ]);
+      const loadError = classResult.error ?? subjectResult.error ?? enrolmentResult.error;
+      if (loadError) throw new Error(loadError.message);
+      const subjectNames = new Map((subjectResult.data ?? []).map((item) => [item.id, item.name]));
+      const counts = new Map<string, number>();
+      for (const enrolment of enrolmentResult.data ?? []) {
+        counts.set(enrolment.class_id, (counts.get(enrolment.class_id) ?? 0) + 1);
+      }
+      setClasses((classResult.data ?? []).map((schoolClass) => ({
+        id: schoolClass.id,
+        name: schoolClass.name,
+        studentCount: counts.get(schoolClass.id) ?? 0,
+        subjects: [...new Set(rows.filter((item) => item.class_id === schoolClass.id)
+          .map((item) => subjectNames.get(item.subject_id)).filter((name): name is string => Boolean(name)))],
+      })));
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load your class and subject assignments.");
+      setClasses([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadAssignments(); }, [loadAssignments]);
+
+  return (
+    <section className="teacher-classes-page">
+      <div className="page-heading-row catalog-heading">
+        <div><p className="eyebrow">MY TEACHING ASSIGNMENTS</p><h1>My classes</h1><p className="page-date">{yearName ? `${yearName} · Your assigned classes and subjects` : "Classes and subjects assigned to you"}</p></div>
+      </div>
+      {error && <div className="students-error catalog-error" role="alert"><div><strong>Could not load assignments</strong><p>{error}</p></div><button className="button button-outline" onClick={() => void loadAssignments()}>Retry</button></div>}
+      {loading ? <div className="teacher-class-grid">{Array.from({ length: 3 }, (_, index) => <div className="teacher-assignment-card teacher-assignment-card-loading" key={index}><span className="student-row-skeleton" /></div>)}</div>
+        : classes.length ? <div className="teacher-class-grid">
+          {classes.map((schoolClass) => (
+            <Link className="teacher-assignment-card" to={`/students?classId=${encodeURIComponent(schoolClass.id)}`} key={schoolClass.id}>
+              <span className="teacher-assignment-label">ASSIGNED CLASS</span>
+              <strong className="teacher-assignment-class">{teacherClassLabel(schoolClass.name)}</strong>
+              <span className="teacher-assignment-count">{schoolClass.studentCount} students</span>
+              <span className="teacher-assignment-subject-title">Subjects you teach</span>
+              <span className="teacher-assignment-subjects">{schoolClass.subjects.map((subject) => <span className="teacher-subject-chip" key={subject}>{subject}</span>)}</span>
+              <span className="teacher-assignment-open">View class students <ChevronRight size={16} /></span>
+            </Link>
+          ))}
+        </div> : <div className="panel module-panel"><span className="module-icon"><BookOpen size={22} /></span><div><h2>No active class assignments</h2><p>{yearName ? "Ask your administrator to assign your subjects and classes for this academic year." : "An administrator needs to set the active academic year and assign your classes and subjects."}</p></div></div>}
     </section>
   );
 }

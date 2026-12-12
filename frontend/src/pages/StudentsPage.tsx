@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  ChevronRight,
   Plus,
   Search,
   SlidersHorizontal,
@@ -13,7 +14,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 
@@ -72,7 +73,7 @@ function formatDate(value: string | null) {
   return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${value}T00:00:00`));
 }
 
-function initials(student: Student) {
+function initials(student: Pick<Student, "first_name" | "surname">) {
   return `${student.first_name[0] ?? ""}${student.surname[0] ?? ""}`.toUpperCase();
 }
 
@@ -229,19 +230,7 @@ export function StudentsPage() {
   }
 
   if (profile?.role === "teacher") {
-    return (
-      <section className="module-page">
-        <p className="eyebrow">TEACHER</p>
-        <h1>Students</h1>
-        <div className="panel module-panel">
-          <span className="module-icon"><UsersRound size={22} /></span>
-          <div>
-            <h2>Student lists are available from your assigned classes</h2>
-            <p>Choose an assigned class from My classes to view its students. Student records are not editable by teachers.</p>
-          </div>
-        </div>
-      </section>
-    );
+    return <TeacherStudentDirectory />;
   }
 
   return (
@@ -518,5 +507,129 @@ function RegisterStudentDialog({
         </form>
       </section>
     </div>
+  );
+}
+
+type TeacherRosterAssignment = { class_id: string; subject_id: string };
+type TeacherRosterClass = { id: string; name: string; subjects: string[]; studentCount: number };
+type TeacherRosterStudent = Pick<Student, "id" | "student_id" | "first_name" | "middle_name" | "surname" | "gender" | "status">;
+
+function formClassLabel(name: string) {
+  const formMatch = name.match(/^(?:JHS|Form)\s*([123])$/i);
+  return formMatch ? `Form ${formMatch[1]}` : name;
+}
+
+function TeacherStudentDirectory() {
+  const [searchParams] = useSearchParams();
+  const requestedClassId = searchParams.get("classId") ?? "";
+  const [classes, setClasses] = useState<TeacherRosterClass[]>([]);
+  const [students, setStudents] = useState<TeacherRosterStudent[]>([]);
+  const [selectedClass, setSelectedClass] = useState<TeacherRosterClass | null>(null);
+  const [yearName, setYearName] = useState("");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadRoster = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setStudents([]);
+    setSelectedClass(null);
+    try {
+      const { data: year, error: yearError } = await supabase.from("academic_years")
+        .select("id, name").eq("is_active", true).maybeSingle();
+      if (yearError) throw new Error(yearError.message);
+      setYearName(year?.name ?? "");
+      if (!year) {
+        setClasses([]);
+        return;
+      }
+
+      const { data: assignmentData, error: assignmentError } = await supabase.from("teacher_assignments")
+        .select("class_id, subject_id").eq("academic_year_id", year.id);
+      if (assignmentError) throw new Error(assignmentError.message);
+      const assignments = (assignmentData ?? []) as TeacherRosterAssignment[];
+      const classIds = [...new Set(assignments.map((item) => item.class_id))];
+      if (!classIds.length) {
+        setClasses([]);
+        return;
+      }
+      const subjectIds = [...new Set(assignments.map((item) => item.subject_id))];
+      const [classResult, subjectResult, enrolmentResult] = await Promise.all([
+        supabase.from("classes").select("id, name, display_order").in("id", classIds).order("display_order"),
+        supabase.from("subjects").select("id, name").in("id", subjectIds).order("name"),
+        supabase.from("student_enrollments").select("class_id, student_id").in("class_id", classIds).eq("academic_year_id", year.id).is("ended_on", null),
+      ]);
+      const resultError = classResult.error ?? subjectResult.error ?? enrolmentResult.error;
+      if (resultError) throw new Error(resultError.message);
+      const subjectNames = new Map((subjectResult.data ?? []).map((subject) => [subject.id, subject.name]));
+      const enrollments = enrolmentResult.data ?? [];
+      const rosterClasses = (classResult.data ?? []).map((schoolClass) => ({
+        id: schoolClass.id,
+        name: schoolClass.name,
+        studentCount: enrollments.filter((enrollment) => enrollment.class_id === schoolClass.id).length,
+        subjects: [...new Set(assignments.filter((item) => item.class_id === schoolClass.id)
+          .map((item) => subjectNames.get(item.subject_id)).filter((name): name is string => Boolean(name)))],
+      }));
+      setClasses(rosterClasses);
+      const requestedClass = rosterClasses.find((item) => item.id === requestedClassId);
+      if (!requestedClass) return;
+      setSelectedClass(requestedClass);
+      const studentIds = enrollments.filter((item) => item.class_id === requestedClass.id).map((item) => item.student_id);
+      if (!studentIds.length) return;
+      const { data: studentRows, error: studentsError } = await supabase.from("students")
+        .select("id, student_id, first_name, middle_name, surname, gender, status")
+        .in("id", studentIds)
+        .order("surname")
+        .order("first_name");
+      if (studentsError) throw new Error(studentsError.message);
+      setStudents((studentRows ?? []) as TeacherRosterStudent[]);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load your class register.");
+      setClasses([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [requestedClassId]);
+
+  useEffect(() => { void loadRoster(); }, [loadRoster]);
+
+  const filteredStudents = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return term ? students.filter((student) =>
+      `${student.first_name} ${student.middle_name ?? ""} ${student.surname} ${student.student_id}`.toLocaleLowerCase().includes(term),
+    ) : students;
+  }, [search, students]);
+
+  return (
+    <section className="teacher-roster-page">
+      <div className="page-heading-row catalog-heading">
+        <div><p className="eyebrow">{selectedClass ? "MY CLASS REGISTER" : "ASSIGNED CLASSES"}</p><h1>{selectedClass ? formClassLabel(selectedClass.name) : "My students"}</h1><p className="page-date">{yearName || "No active academic year"}{selectedClass ? ` · ${selectedClass.subjects.join(", ")}` : " · Select an assigned class to see its students."}</p></div>
+      </div>
+      {error && <div className="students-error catalog-error" role="alert"><div><strong>Student register unavailable</strong><p>{error}</p></div><button className="button button-outline" onClick={() => void loadRoster()}>Retry</button></div>}
+      {loading ? <div className="teacher-class-grid">{Array.from({ length: 3 }, (_, index) => <div className="teacher-assignment-card teacher-assignment-card-loading" key={index}><span className="student-row-skeleton" /></div>)}</div>
+        : !selectedClass ? classes.length ? <div className="teacher-class-grid">
+          {classes.map((schoolClass) => <Link className="teacher-assignment-card" to={`/students?classId=${encodeURIComponent(schoolClass.id)}`} key={schoolClass.id}>
+            <span className="teacher-assignment-label">ASSIGNED CLASS</span><strong className="teacher-assignment-class">{formClassLabel(schoolClass.name)}</strong>
+            <span className="teacher-assignment-count">{schoolClass.studentCount} students</span><span className="teacher-assignment-subject-title">Your subjects</span>
+            <span className="teacher-assignment-subjects">{schoolClass.subjects.map((subject) => <span className="teacher-subject-chip" key={subject}>{subject}</span>)}</span>
+            <span className="teacher-assignment-open">Open student list <ChevronRight size={16} /></span>
+          </Link>)}
+        </div> : <div className="panel module-panel"><span className="module-icon"><UsersRound size={22} /></span><div><h2>No class assignments found</h2><p>Ask your administrator to assign your classes and subjects for the active academic year.</p></div></div>
+        : <div className="panel teacher-roster-panel">
+          <div className="teacher-roster-toolbar">
+            <Link className="teacher-roster-back" to="/classes"><ArrowLeft size={16} /> My classes</Link>
+            <label className="student-search teacher-roster-search"><Search size={15} /><input value={search} placeholder="Search students" aria-label="Search students by name" onChange={(event) => setSearch(event.target.value)} /><kbd>Ctrl K</kbd></label>
+            <span className="record-count">{filteredStudents.length} students</span>
+          </div>
+          <div className="teacher-roster-list">
+            {filteredStudents.length ? filteredStudents.map((student, index) => <article className="teacher-roster-student" key={student.id}>
+              <span className="teacher-roster-number">{index + 1}</span><span className="teacher-roster-avatar">{initials(student)}</span>
+              <span className="teacher-roster-name"><strong>{student.surname}, {student.first_name}{student.middle_name ? ` ${student.middle_name}` : ""}</strong><small>{student.student_id}</small></span>
+              <span className="status-badge">{student.status}</span>
+            </article>) : <div className="students-empty"><span className="empty-icon"><UsersRound size={20} /></span><strong>{search ? "No students match this search" : "No students enrolled in this class"}</strong><p>Student records are read-only for teachers.</p></div>}
+          </div>
+        </div>}
+    </section>
   );
 }

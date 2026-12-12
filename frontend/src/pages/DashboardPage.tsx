@@ -21,7 +21,7 @@ type Stat = {
   tone: "green" | "gold" | "lavender" | "blue";
 };
 
-type ClassCount = { id: string; name: string; total: number };
+type ClassCount = { id: string; name: string; total: number; subjects?: string[] };
 type RecentStudent = { id: string; student_id: string; first_name: string; surname: string; status: string; created_at: string };
 type Activity = { id: string; action: string; entity_type: string; created_at: string };
 
@@ -37,6 +37,11 @@ type DashboardData = {
 function assertNoErrors(responses: Array<{ error: { message: string } | null }>) {
   const failed = responses.find((response) => response.error);
   if (failed?.error) throw new Error(failed.error.message);
+}
+
+function teacherClassLabel(name: string) {
+  const formMatch = name.match(/^(?:JHS|Form)\s*([123])$/i);
+  return formMatch ? `Form ${formMatch[1]}` : name;
 }
 
 function relatedAcademicYearId(value: unknown): string | undefined {
@@ -205,25 +210,30 @@ async function loadTeacherDashboard(userId: string): Promise<DashboardData> {
   });
   const countStatus = (target: string) => teacherResults.filter((result) => result.status === target).length;
   const classIds = [...new Set(assignments.map((assignment) => assignment.class_id))];
+  const subjectIds = [...new Set(assignments.map((assignment) => assignment.subject_id))];
   let classes: ClassCount[] = [];
   if (classIds.length && yearResponse.data) {
-    const [classResponse, enrollmentResponse] = await Promise.all([
-      supabase.from("classes").select("id, name").in("id", classIds).eq("is_active", true),
+    const [classResponse, enrollmentResponse, subjectResponse] = await Promise.all([
+      supabase.from("classes").select("id, name").in("id", classIds).eq("is_active", true).order("display_order"),
       supabase
         .from("student_enrollments")
         .select("class_id, academic_year_id")
         .in("class_id", classIds)
         .eq("academic_year_id", yearResponse.data.id)
         .is("ended_on", null),
+      supabase.from("subjects").select("id, name").in("id", subjectIds).order("name"),
     ]);
-    assertNoErrors([classResponse, enrollmentResponse]);
+    assertNoErrors([classResponse, enrollmentResponse, subjectResponse]);
     const enrollmentCounts = new Map<string, number>();
     for (const enrollment of enrollmentResponse.data ?? []) {
       enrollmentCounts.set(enrollment.class_id, (enrollmentCounts.get(enrollment.class_id) ?? 0) + 1);
     }
+    const subjectNames = new Map((subjectResponse.data ?? []).map((subject) => [subject.id, subject.name]));
     classes = (classResponse.data ?? []).map((schoolClass) => ({
       ...schoolClass,
       total: enrollmentCounts.get(schoolClass.id) ?? 0,
+      subjects: [...new Set(assignments.filter((assignment) => assignment.class_id === schoolClass.id)
+        .map((assignment) => subjectNames.get(assignment.subject_id)).filter((name): name is string => Boolean(name)))],
     }));
   }
   const activities = teacherResults
@@ -412,7 +422,9 @@ export function DashboardPage() {
                 return (
                   <Link className="class-bar-row class-bar-link" key={schoolClass.id} to={`/students?classId=${encodeURIComponent(schoolClass.id)}`} aria-label={`View students in ${schoolClass.name}`}>
                     <div className="class-bar-label">
-                      <span>{schoolClass.name}</span>
+                      <span>{profile.role === "teacher" ? teacherClassLabel(schoolClass.name) : schoolClass.name}
+                        {profile.role === "teacher" && schoolClass.subjects?.length ? <small className="class-bar-subjects">{schoolClass.subjects.join(" · ")}</small> : null}
+                      </span>
                       <strong>{schoolClass.total}</strong>
                     </div>
                     <div className="class-bar-track" role="progressbar" aria-label={`${schoolClass.name} active students`} aria-valuenow={schoolClass.total} aria-valuemin={0} aria-valuemax={max}>
