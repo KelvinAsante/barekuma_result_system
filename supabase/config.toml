@@ -1,0 +1,4 @@
+project_id = "barekuma-exams"
+
+[functions.teacher-signup]
+verify_jwt = false
