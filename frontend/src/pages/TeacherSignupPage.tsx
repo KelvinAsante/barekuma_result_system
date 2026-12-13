@@ -16,8 +16,8 @@ type RegistrationOption = {
 };
 
 type TeacherSignupResponse = { submitted: boolean; staff_id: string };
-type TeacherSignupDraft = { name: string; email: string; phone: string; gender: string; selectedOptions: string[] };
-const emptyTeacherSignupDraft: TeacherSignupDraft = { name: "", email: "", phone: "", gender: "", selectedOptions: [] };
+type TeacherSignupDraft = { name: string; email: string; staffId: string; phone: string; gender: string; selectedOptions: string[] };
+const emptyTeacherSignupDraft: TeacherSignupDraft = { name: "", email: "", staffId: "", phone: "", gender: "", selectedOptions: [] };
 
 function optionKey(option: Pick<RegistrationOption, "class_id" | "subject_id">) {
   return `${option.class_id}:${option.subject_id}`;
@@ -28,7 +28,7 @@ export function TeacherSignupPage() {
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [signupDraft, setSignupDraft, clearSignupDraft] = useSessionDraft("teacher-signup:fields", emptyTeacherSignupDraft);
-  const { name, email, phone, gender, selectedOptions } = signupDraft;
+  const { name, email, staffId = "", phone, gender, selectedOptions } = signupDraft;
   const updateSignupDraft = (patch: Partial<TeacherSignupDraft>) => setSignupDraft((current) => ({ ...current, ...patch }));
   const [generatedStaffId, setGeneratedStaffId] = useState("");
   const [password, setPassword] = useState("");
@@ -98,6 +98,7 @@ export function TeacherSignupPage() {
         body: {
           full_name: name.trim(),
           email: email.trim(),
+          staff_id: staffId.trim(),
           phone: phone.trim() || null,
           gender,
           password,
@@ -162,6 +163,10 @@ export function TeacherSignupPage() {
             <label className="form-field">
               <span>Email address <b>*</b></span>
               <div className="signup-input-wrap"><Mail size={15} /><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => updateSignupDraft({ email: event.target.value })} /></div>
+            </label>
+            <label className="form-field">
+              <span>Staff ID <b>*</b></span>
+              <input autoComplete="off" required maxLength={40} value={staffId} onChange={(event) => updateSignupDraft({ staffId: event.target.value })} />
             </label>
             <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => updateSignupDraft({ phone: event.target.value })} /></label>
             <label className="form-field"><span>Gender <b>*</b></span><select required value={gender} onChange={(event) => updateSignupDraft({ gender: event.target.value })}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>

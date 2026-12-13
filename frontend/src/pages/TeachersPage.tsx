@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { BookOpen, Check, GraduationCap, Plus, RefreshCw, UsersRound, X } from "lucide-react";
+import { BookOpen, Check, GraduationCap, Plus, RefreshCw, Trash2, UsersRound, X } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 import { useSessionDraft } from "../lib/useSessionDraft";
@@ -10,6 +10,7 @@ type Assignment = { id: string; teacher_id: string; class_id: string; subject_id
 type SchoolClass = { id: string; name: string };
 type Subject = { id: string; name: string };
 type TeacherSetupDraft = { teacher: Teacher | null; phone: string; gender: "" | "female" | "male" };
+type DeleteTeacherResponse = { deleted: boolean; assignments_removed: number; results_removed: number };
 const emptyTeacherSetupDraft: TeacherSetupDraft = { teacher: null, phone: "", gender: "" };
 
 export function TeachersPage() {
@@ -27,6 +28,7 @@ export function TeachersPage() {
   const { teacher: setupTeacher, phone, gender } = setupDraft;
   const updateSetupDraft = (patch: Partial<TeacherSetupDraft>) => setSetupDraft((current) => ({ ...current, ...patch }));
   const [approvingTeacherId, setApprovingTeacherId] = useState<string | null>(null);
+  const [deletingTeacherId, setDeletingTeacherId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const canManage = profile?.role === "admin";
   const canView = canManage || profile?.role === "headteacher";
@@ -156,6 +158,35 @@ export function TeachersPage() {
     }
   }
 
+  async function deleteTeacher(teacher: Teacher) {
+    if (!canManage) return;
+    const teacherName = teacher.full_name || teacher.email;
+    if (!window.confirm(`Permanently delete ${teacherName}? This removes all class and subject assignments, every examination result entered by this teacher, and related result workflow history. Any reviewer links under this teacher's account will also be cleared. This cannot be undone.`)) return;
+
+    setError(null);
+    setDeletingTeacherId(teacher.id);
+    try {
+      const { data, error: deleteError } = await supabase.functions.invoke<DeleteTeacherResponse>("delete-teacher", {
+        body: { teacher_id: teacher.id },
+      });
+      if (deleteError) {
+        let message = deleteError.message;
+        if (deleteError.context instanceof Response) {
+          const responseBody = await deleteError.context.clone().json().catch(() => null) as { error?: unknown } | null;
+          if (typeof responseBody?.error === "string") message = responseBody.error;
+        }
+        throw new Error(message);
+      }
+      if (!data?.deleted) throw new Error("The teacher could not be deleted. Refresh and try again.");
+      setToast(`Deleted ${teacherName}; removed ${data.assignments_removed} assignment(s) and ${data.results_removed} result(s).`);
+      await loadTeachers();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete this teacher.");
+    } finally {
+      setDeletingTeacherId(null);
+    }
+  }
+
   if (!profile) return null;
   if (!canView) {
     return (
@@ -209,9 +240,12 @@ export function TeachersPage() {
                       <td>{assignmentLabels.length ? <div className="teacher-assignment-list">{assignmentLabels.slice(0, 3).map((label) => <span key={label}>{label}</span>)}{assignmentLabels.length > 3 && <small>+{assignmentLabels.length - 3} more</small>}</div> : <span className="exam-no-action">No assignments this year</span>}</td>
                       <td><span className={`status-badge ${teacher.is_active ? "status-active" : "status-inactive"}`}>{teacher.is_active ? "Active" : "Inactive"}</span></td>
                       {canManage && <td>
-                        {!teacherDetails ? <button className="exam-action" onClick={() => beginSetup(teacher)}><Plus size={13} /> Add details</button>
-                          : !teacher.is_active ? <button className="exam-action" disabled={approvingTeacherId === teacher.id} onClick={() => void approveTeacher(teacher)}>{approvingTeacherId === teacher.id ? "Approving…" : "Approve account"}</button>
-                            : <span className="exam-no-action">Approved</span>}
+                        <div className="teacher-row-actions">
+                          {!teacherDetails ? <button className="exam-action" disabled={deletingTeacherId === teacher.id} onClick={() => beginSetup(teacher)}><Plus size={13} /> Add details</button>
+                            : !teacher.is_active ? <button className="exam-action" disabled={approvingTeacherId === teacher.id || deletingTeacherId === teacher.id} onClick={() => void approveTeacher(teacher)}>{approvingTeacherId === teacher.id ? "Approving…" : "Approve account"}</button>
+                              : <span className="exam-no-action">Approved</span>}
+                          <button className="student-delete-button" disabled={deletingTeacherId === teacher.id} onClick={() => void deleteTeacher(teacher)}><Trash2 size={13} />{deletingTeacherId === teacher.id ? "Deleting…" : "Delete"}</button>
+                        </div>
                       </td>}
                     </tr>
                   );

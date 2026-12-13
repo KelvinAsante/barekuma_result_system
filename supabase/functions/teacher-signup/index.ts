@@ -6,6 +6,7 @@ type SignupPayload = {
   email?: unknown;
   password?: unknown;
   full_name?: unknown;
+  staff_id?: unknown;
   gender?: unknown;
   phone?: unknown;
   academic_year_id?: unknown;
@@ -54,6 +55,7 @@ Deno.serve(async (request) => {
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const password = typeof payload.password === "string" ? payload.password : "";
   const fullName = typeof payload.full_name === "string" ? payload.full_name.trim() : "";
+  const staffId = typeof payload.staff_id === "string" ? payload.staff_id.trim() : "";
   const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
   const gender = payload.gender === "female" || payload.gender === "male" ? payload.gender : null;
 
@@ -65,6 +67,9 @@ Deno.serve(async (request) => {
   }
   if (!fullName || fullName.length > 120) {
     return jsonResponse({ error: "Enter your name (up to 120 characters)." }, 400);
+  }
+  if (!staffId || staffId.length > 40) {
+    return jsonResponse({ error: "Enter your staff ID (up to 40 characters)." }, 400);
   }
   if (phone.length > 30) {
     return jsonResponse({ error: "The phone number must be 30 characters or fewer." }, 400);
@@ -163,12 +168,16 @@ Deno.serve(async (request) => {
 
   const { data: teacherDetails, error: detailsError } = await adminClient.from("teacher_details").insert({
     profile_id: teacherId,
+    staff_id: staffId,
     gender,
     phone: phone || null,
   }).select("staff_id").single();
   if (detailsError || !teacherDetails) {
     const cleanupError = await removeSignup(adminClient, teacherId);
     if (cleanupError) console.error("Teacher signup cleanup failed after details error:", cleanupError.message);
+    if (detailsError?.code === "23505") {
+      return jsonResponse({ error: "That staff ID is already in use. Check it and try again." }, 409);
+    }
     return jsonResponse({
       error: "Could not save your teacher details.",
     }, 400);

@@ -787,11 +787,12 @@ a { color: inherit; text-decoration: none; }
 .credential-value code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .credential-copy-status { margin: 8px 0 0; color: #347b50; font-size: 10px; }
 .teachers-panel, .report-panel { overflow: hidden; margin-bottom: 15px; }
-.teachers-table { min-width: 850px; }
+.teachers-table { min-width: 900px; }
 .teachers-table td { white-space: normal; }
 .teachers-table td > strong { display: block; color: #43544a; font-size: 9px; }
 .teachers-table td > small { display: block; margin-top: 4px; color: #98a39a; font-size: 8px; }
 .teacher-avatar { display: inline-grid; place-items: center; border-radius: 8px; background: #f0ecff; color: #786bb0; }
+.teacher-row-actions { display: grid; justify-items: start; gap: 6px; }
 .teacher-assignment-list { display: flex; max-width: 300px; flex-wrap: wrap; gap: 4px; }
 .teacher-assignment-list span { padding: 4px 6px; border-radius: 5px; background: #f2f6f2; color: #65756a; font-size: 8px; }
 .teacher-assignment-list small { align-self: center; color: #89968d; font-size: 8px; }

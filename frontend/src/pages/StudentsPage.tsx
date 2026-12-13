@@ -225,7 +225,7 @@ export function StudentsPage() {
 
   async function deleteStudent(student: Student) {
     if (!isAdmin) return;
-    if (!window.confirm(`Permanently delete ${studentName(student)} (${student.student_id}) and all enrolments? Students with examination results cannot be deleted because their academic history must be preserved.`)) return;
+    if (!window.confirm(`Permanently delete ${studentName(student)} (${student.student_id}) and all their class enrolments, examination results, term report cards, and result workflow history? Shared class and exam records for other students will remain. This cannot be undone.`)) return;
     setError(null);
     setDeletingId(student.id);
     try {
