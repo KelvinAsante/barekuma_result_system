@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Check, Plus, RefreshCw, SlidersHorizontal, ToggleLeft, ToggleRight } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type GradeScale = {
   id: string;
@@ -13,13 +14,16 @@ type GradeScale = {
 };
 
 type GradeForm = { grade: string; minMark: string; maxMark: string; remark: string };
+type GradeDraft = { form: GradeForm; editingId: string | null };
 const emptyForm: GradeForm = { grade: "", minMark: "", maxMark: "", remark: "" };
+const emptyGradeDraft: GradeDraft = { form: emptyForm, editingId: null };
 
 export function SchoolSettingsPage() {
   const { profile } = useAuth();
   const [scales, setScales] = useState<GradeScale[]>([]);
-  const [form, setForm] = useState<GradeForm>(emptyForm);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [gradeDraft, setGradeDraft, clearGradeDraft] = useSessionDraft("settings:grade-form", emptyGradeDraft);
+  const { form, editingId } = gradeDraft;
+  const updateGradeDraft = (patch: Partial<GradeDraft>) => setGradeDraft((current) => ({ ...current, ...patch }));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,19 +48,20 @@ export function SchoolSettingsPage() {
   useEffect(() => { void loadScales(); }, [loadScales]);
 
   function resetForm() {
-    setForm(emptyForm);
-    setEditingId(null);
+    clearGradeDraft();
   }
 
   function editScale(scale: GradeScale) {
     setError(null);
     setNotice(null);
-    setEditingId(scale.id);
-    setForm({
-      grade: scale.grade,
-      minMark: String(scale.min_mark),
-      maxMark: String(scale.max_mark),
-      remark: scale.remark,
+    setGradeDraft({
+      editingId: scale.id,
+      form: {
+        grade: scale.grade,
+        minMark: String(scale.min_mark),
+        maxMark: String(scale.max_mark),
+        remark: scale.remark,
+      },
     });
   }
 
@@ -127,10 +132,10 @@ export function SchoolSettingsPage() {
         </div>
         <p className="settings-grade-guidance">No grade boundaries are assumed. Add the ranges approved by the school; grades are then assigned automatically from each overall result. Active ranges cannot overlap.</p>
         {isAdmin && <form className="settings-grade-form" onSubmit={(event) => void saveScale(event)}>
-          <label className="form-field"><span>Grade label <b>*</b></span><input required maxLength={20} placeholder="e.g. A1" value={form.grade} onChange={(event) => setForm((current) => ({ ...current, grade: event.target.value }))} /></label>
-          <label className="form-field"><span>Minimum mark <b>*</b></span><input required type="number" min="0" max="100" step="0.01" value={form.minMark} onChange={(event) => setForm((current) => ({ ...current, minMark: event.target.value }))} /></label>
-          <label className="form-field"><span>Maximum mark <b>*</b></span><input required type="number" min="0" max="100" step="0.01" value={form.maxMark} onChange={(event) => setForm((current) => ({ ...current, maxMark: event.target.value }))} /></label>
-          <label className="form-field"><span>Remark</span><input maxLength={100} placeholder="Optional description" value={form.remark} onChange={(event) => setForm((current) => ({ ...current, remark: event.target.value }))} /></label>
+          <label className="form-field"><span>Grade label <b>*</b></span><input required maxLength={20} placeholder="e.g. A1" value={form.grade} onChange={(event) => updateGradeDraft({ form: { ...form, grade: event.target.value } })} /></label>
+          <label className="form-field"><span>Minimum mark <b>*</b></span><input required type="number" min="0" max="100" step="0.01" value={form.minMark} onChange={(event) => updateGradeDraft({ form: { ...form, minMark: event.target.value } })} /></label>
+          <label className="form-field"><span>Maximum mark <b>*</b></span><input required type="number" min="0" max="100" step="0.01" value={form.maxMark} onChange={(event) => updateGradeDraft({ form: { ...form, maxMark: event.target.value } })} /></label>
+          <label className="form-field"><span>Remark</span><input maxLength={100} placeholder="Optional description" value={form.remark} onChange={(event) => updateGradeDraft({ form: { ...form, remark: event.target.value } })} /></label>
           <div className="settings-grade-form-actions">
             {editingId && <button className="button button-outline" type="button" disabled={saving} onClick={resetForm}>Cancel</button>}
             <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : editingId ? "Update grade" : <><Plus size={15} /> Add grade</>}</button>

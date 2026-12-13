@@ -18,6 +18,7 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type StudentStatus = "active" | "withdrawn" | "transferred" | "inactive" | "completed";
 type Gender = "female" | "male";
@@ -42,6 +43,12 @@ type StudentForm = {
   surname: string;
   gender: Gender | "";
   classId: string;
+};
+type StudentListDraft = {
+  search: string;
+  status: StudentStatus | "";
+  classId: string;
+  page: number;
 };
 
 const pageSize = 20;
@@ -90,11 +97,15 @@ export function StudentsPage() {
   const [activeTotal, setActiveTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<StudentStatus | "">("");
-  const [classId, setClassId] = useState(() => searchParams.get("classId") ?? "");
-  const [page, setPage] = useState(0);
-  const [showRegister, setShowRegister] = useState(false);
+  const [listDraft, setListDraft] = useSessionDraft<StudentListDraft>("students:list-filters", {
+    search: "", status: "", classId: searchParams.get("classId") ?? "", page: 0,
+  });
+  const { search, status, classId, page } = listDraft;
+  const updateListDraft = useCallback(
+    (patch: Partial<StudentListDraft>) => setListDraft((current) => ({ ...current, ...patch })),
+    [setListDraft],
+  );
+  const [showRegister, setShowRegister, clearShowRegister] = useSessionDraft("students:register:open", false);
   const [refresh, setRefresh] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -189,9 +200,9 @@ export function StudentsPage() {
   }, [loadStudents]);
 
   useEffect(() => {
-    setClassId(searchParams.get("classId") ?? "");
-    setPage(0);
-  }, [searchParams]);
+    const requestedClassId = searchParams.get("classId");
+    if (requestedClassId && requestedClassId !== classId) updateListDraft({ classId: requestedClassId, page: 0 });
+  }, [classId, searchParams, updateListDraft]);
 
   useEffect(() => {
     if (!toast) return;
@@ -203,8 +214,7 @@ export function StudentsPage() {
   const canGoForward = (page + 1) * pageSize < total;
 
   function selectClass(nextClassId: string) {
-    setClassId(nextClassId);
-    setPage(0);
+    updateListDraft({ classId: nextClassId, page: 0 });
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (nextClassId) next.set("classId", nextClassId);
@@ -222,7 +232,7 @@ export function StudentsPage() {
       const { error: deleteError } = await supabase.rpc("delete_student", { p_student_id: student.id });
       if (deleteError) throw new Error(deleteError.message);
       setToast(`Student ${student.student_id} deleted.`);
-      if (students.length === 1 && page > 0) setPage((value) => value - 1);
+      if (students.length === 1 && page > 0) updateListDraft({ page: page - 1 });
       setRefresh((value) => value + 1);
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Could not delete this student.");
@@ -293,11 +303,10 @@ export function StudentsPage() {
                 placeholder="Search name or student ID"
                 value={search}
                 onChange={(event) => {
-                  setPage(0);
-                  setSearch(event.target.value);
+                  updateListDraft({ page: 0, search: event.target.value });
                 }}
               />
-              {search && <button aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}
+              {search && <button aria-label="Clear search" onClick={() => updateListDraft({ search: "", page: 0 })}><X size={14} /></button>}
             </label>
             <label className="select-filter">
               <SlidersHorizontal size={15} />
@@ -308,7 +317,7 @@ export function StudentsPage() {
               <ChevronDown size={14} />
             </label>
             <label className="select-filter">
-              <select value={status} onChange={(event) => { setStatus(event.target.value as StudentStatus | ""); setPage(0); }}>
+              <select value={status} onChange={(event) => updateListDraft({ status: event.target.value as StudentStatus | "", page: 0 })}>
                 {statusOptions.map((option) => <option key={option.label} value={option.value}>{option.label}</option>)}
               </select>
               <ChevronDown size={14} />
@@ -368,10 +377,10 @@ export function StudentsPage() {
         <div className="students-pagination">
           <span>{total ? `Showing ${page * pageSize + 1}–${Math.min((page + 1) * pageSize, total)} of ${total}` : "No records"}</span>
           <div>
-            <button className="pagination-button" disabled={page === 0 || loading} onClick={() => setPage((value) => Math.max(0, value - 1))}>
+            <button className="pagination-button" disabled={page === 0 || loading} onClick={() => updateListDraft({ page: Math.max(0, page - 1) })}>
               <ArrowLeft size={15} /> Previous
             </button>
-            <button className="pagination-button" disabled={!canGoForward || loading} onClick={() => setPage((value) => value + 1)}>
+            <button className="pagination-button" disabled={!canGoForward || loading} onClick={() => updateListDraft({ page: page + 1 })}>
               Next <ArrowRight size={15} />
             </button>
           </div>
@@ -382,11 +391,11 @@ export function StudentsPage() {
         <RegisterStudentDialog
           classes={classes}
           activeYear={activeYear}
-          onClose={() => setShowRegister(false)}
+          onClose={() => clearShowRegister(false)}
           onCreated={(studentId) => {
-            setShowRegister(false);
+            clearShowRegister(false);
             setToast(`Student registered with ID ${studentId} and enrolled in the active academic year.`);
-            setPage(0);
+            updateListDraft({ page: 0 });
             setRefresh((value) => value + 1);
           }}
         />
@@ -406,9 +415,14 @@ function RegisterStudentDialog({
   onClose: () => void;
   onCreated: (studentId: string) => void;
 }) {
-  const [form, setForm] = useState<StudentForm>(emptyForm);
+  const [form, setForm, clearForm] = useSessionDraft<StudentForm>("students:register:fields", emptyForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function closeForm() {
+    clearForm(emptyForm);
+    onClose();
+  }
 
   function update<K extends keyof StudentForm>(key: K, value: StudentForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -442,6 +456,7 @@ function RegisterStudentDialog({
       if (typeof studentId !== "string" || !studentId) {
         throw new Error("The student was saved, but the generated ID was not returned. Refresh the student list before retrying.");
       }
+      clearForm(emptyForm);
       onCreated(studentId);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not register the student.");
@@ -451,7 +466,7 @@ function RegisterStudentDialog({
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeForm(); }}>
       <section className="student-modal" role="dialog" aria-modal="true" aria-labelledby="register-title">
         <header className="modal-header">
           <div>
@@ -459,7 +474,7 @@ function RegisterStudentDialog({
             <h2 id="register-title">Register a student</h2>
             <p>Student will be enrolled in {activeYear?.name ?? "the active academic year"}.</p>
           </div>
-          <button className="modal-close" aria-label="Close dialog" disabled={busy} onClick={onClose}><X size={19} /></button>
+          <button className="modal-close" aria-label="Close dialog" disabled={busy} onClick={closeForm}><X size={19} /></button>
         </header>
 
         {!activeYear && <div className="form-alert form-alert-error">An administrator must set an active academic year before registration.</div>}
@@ -529,7 +544,7 @@ function TeacherStudentDirectory() {
   const [openExams, setOpenExams] = useState<TeacherRosterOpenExam[]>([]);
   const [selectedClass, setSelectedClass] = useState<TeacherRosterClass | null>(null);
   const [yearName, setYearName] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSessionDraft(`students:teacher-roster:${requestedClassId || "classes"}:search`, "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

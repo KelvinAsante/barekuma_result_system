@@ -3,6 +3,7 @@ import { ArrowLeft, Check, GraduationCap, LockKeyhole, Mail, UserRound } from "l
 import { Link } from "react-router-dom";
 import { BrandMark } from "../components/Brand";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type RegistrationOption = {
   academic_year_id: string;
@@ -15,6 +16,8 @@ type RegistrationOption = {
 };
 
 type TeacherSignupResponse = { submitted: boolean; staff_id: string };
+type TeacherSignupDraft = { name: string; email: string; phone: string; gender: string; selectedOptions: string[] };
+const emptyTeacherSignupDraft: TeacherSignupDraft = { name: "", email: "", phone: "", gender: "", selectedOptions: [] };
 
 function optionKey(option: Pick<RegistrationOption, "class_id" | "subject_id">) {
   return `${option.class_id}:${option.subject_id}`;
@@ -24,17 +27,16 @@ export function TeacherSignupPage() {
   const [options, setOptions] = useState<RegistrationOption[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [optionsError, setOptionsError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [signupDraft, setSignupDraft, clearSignupDraft] = useSessionDraft("teacher-signup:fields", emptyTeacherSignupDraft);
+  const { name, email, phone, gender, selectedOptions } = signupDraft;
+  const updateSignupDraft = (patch: Partial<TeacherSignupDraft>) => setSignupDraft((current) => ({ ...current, ...patch }));
   const [generatedStaffId, setGeneratedStaffId] = useState("");
-  const [phone, setPhone] = useState("");
-  const [gender, setGender] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [selectedOptions, setSelectedOptions] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [submittedName, setSubmittedName] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -64,9 +66,11 @@ export function TeacherSignupPage() {
   const academicYearName = options[0]?.academic_year_name;
 
   function toggleOption(key: string) {
-    setSelectedOptions((current) =>
-      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
-    );
+    updateSignupDraft({
+      selectedOptions: selectedOptions.includes(key)
+        ? selectedOptions.filter((item) => item !== key)
+        : [...selectedOptions, key],
+    });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -112,7 +116,9 @@ export function TeacherSignupPage() {
         throw new Error(message);
       }
       if (!data?.submitted) throw new Error("The registration could not be completed. Please try again.");
+      setSubmittedName(name.trim().split(/\s+/)[0]);
       setGeneratedStaffId(data.staff_id);
+      clearSignupDraft();
       setSubmitted(true);
     } catch (signupError) {
       setError(signupError instanceof Error ? signupError.message : "Could not submit your registration.");
@@ -128,7 +134,7 @@ export function TeacherSignupPage() {
           <BrandMark />
           <span className="signup-success-icon"><Check size={23} /></span>
           <p className="eyebrow">REGISTRATION SUBMITTED</p>
-          <h1>Thank you, {name.trim().split(/\s+/)[0]}.</h1>
+          <h1>Thank you, {submittedName}.</h1>
           <p>Your staff ID is <strong>{generatedStaffId}</strong>. Your teacher account and requested teaching assignments are waiting for administrator approval. You can sign in after the administrator activates your account.</p>
           <Link className="button button-primary" to="/login">Back to sign in</Link>
         </section>
@@ -151,14 +157,14 @@ export function TeacherSignupPage() {
           <div className="signup-fields">
             <label className="form-field">
               <span>Full name <b>*</b></span>
-              <div className="signup-input-wrap"><UserRound size={15} /><input autoComplete="name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></div>
+              <div className="signup-input-wrap"><UserRound size={15} /><input autoComplete="name" required maxLength={120} value={name} onChange={(event) => updateSignupDraft({ name: event.target.value })} /></div>
             </label>
             <label className="form-field">
               <span>Email address <b>*</b></span>
-              <div className="signup-input-wrap"><Mail size={15} /><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></div>
+              <div className="signup-input-wrap"><Mail size={15} /><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => updateSignupDraft({ email: event.target.value })} /></div>
             </label>
-            <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
-            <label className="form-field"><span>Gender <b>*</b></span><select required value={gender} onChange={(event) => setGender(event.target.value)}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>
+            <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => updateSignupDraft({ phone: event.target.value })} /></label>
+            <label className="form-field"><span>Gender <b>*</b></span><select required value={gender} onChange={(event) => updateSignupDraft({ gender: event.target.value })}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>
           </div>
 
           <section className="signup-assignments" aria-labelledby="signup-assignments-title">

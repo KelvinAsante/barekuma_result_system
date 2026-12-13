@@ -12,23 +12,24 @@ import {
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type SchoolClass = { id: string; name: string; display_order: number; is_active: boolean };
 type Subject = { id: string; code: string; name: string; is_active: boolean };
+type CatalogDraft = { tab: "classes" | "subjects"; showForm: boolean; className: string; subjectCode: string; subjectName: string };
+const emptyCatalogDraft: CatalogDraft = { tab: "classes", showForm: false, className: "", subjectCode: "", subjectName: "" };
 
 export function ClassesSubjectsPage() {
   const { profile } = useAuth();
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [tab, setTab] = useState<"classes" | "subjects">("classes");
+  const [catalogDraft, setCatalogDraft, clearCatalogDraft] = useSessionDraft("catalog:create", emptyCatalogDraft);
+  const { tab, showForm, className, subjectCode, subjectName } = catalogDraft;
+  const updateCatalogDraft = (patch: Partial<CatalogDraft>) => setCatalogDraft((current) => ({ ...current, ...patch }));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [className, setClassName] = useState("");
-  const [subjectCode, setSubjectCode] = useState("");
-  const [subjectName, setSubjectName] = useState("");
   const isAdmin = profile?.role === "admin";
 
   const loadCatalog = useCallback(async () => {
@@ -93,10 +94,7 @@ export function ClassesSubjectsPage() {
       return;
     }
 
-    setClassName("");
-    setSubjectCode("");
-    setSubjectName("");
-    setShowForm(false);
+    clearCatalogDraft({ ...emptyCatalogDraft, tab });
     setMessage(tab === "classes" ? "Class added successfully." : "Subject added successfully.");
     await loadCatalog();
   }
@@ -124,7 +122,11 @@ export function ClassesSubjectsPage() {
 
   function openCreateForm() {
     setError(null);
-    setShowForm(true);
+    updateCatalogDraft({ showForm: true });
+  }
+
+  function closeCreateForm() {
+    clearCatalogDraft({ ...emptyCatalogDraft, tab });
   }
 
   if (!profile) return null;
@@ -170,10 +172,10 @@ export function ClassesSubjectsPage() {
 
       <div className="panel catalog-panel">
         <div className="catalog-tabs" role="tablist" aria-label="Catalog type">
-          <button className={`catalog-tab ${tab === "classes" ? "catalog-tab-active" : ""}`} role="tab" aria-selected={tab === "classes"} onClick={() => { setTab("classes"); setShowForm(false); setError(null); }}>
+          <button className={`catalog-tab ${tab === "classes" ? "catalog-tab-active" : ""}`} role="tab" aria-selected={tab === "classes"} onClick={() => { updateCatalogDraft({ tab: "classes", showForm: false }); setError(null); }}>
             <Layers3 size={16} /> Classes <span>{activeClasses}</span>
           </button>
-          <button className={`catalog-tab ${tab === "subjects" ? "catalog-tab-active" : ""}`} role="tab" aria-selected={tab === "subjects"} onClick={() => { setTab("subjects"); setShowForm(false); setError(null); }}>
+          <button className={`catalog-tab ${tab === "subjects" ? "catalog-tab-active" : ""}`} role="tab" aria-selected={tab === "subjects"} onClick={() => { updateCatalogDraft({ tab: "subjects", showForm: false }); setError(null); }}>
             <BookOpen size={16} /> Subjects <span>{activeSubjects}</span>
           </button>
         </div>
@@ -185,13 +187,13 @@ export function ClassesSubjectsPage() {
                 <strong>Add {tab === "classes" ? "class" : "subject"}</strong>
                 <span>Records with history can be deactivated, not deleted.</span>
               </div>
-              <button type="button" className="text-button" onClick={() => { setShowForm(false); setError(null); }}>Cancel</button>
+              <button type="button" className="text-button" onClick={() => { closeCreateForm(); setError(null); }}>Cancel</button>
             </div>
             {tab === "classes" ? (
               <div className="catalog-create-row">
                 <label className="form-field">
                   <span>Class name <b>*</b></span>
-                  <input autoFocus required maxLength={40} placeholder="e.g. JHS 1 Gold" value={className} onChange={(event) => setClassName(event.target.value)} />
+                  <input autoFocus required maxLength={40} placeholder="e.g. JHS 1 Gold" value={className} onChange={(event) => updateCatalogDraft({ className: event.target.value })} />
                 </label>
                 <div className="catalog-order-note">Display order: {maxDisplayOrder + 1}</div>
                 <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Add class"}</button>
@@ -200,11 +202,11 @@ export function ClassesSubjectsPage() {
               <div className="catalog-create-row catalog-subject-row">
                 <label className="form-field">
                   <span>Subject code <b>*</b></span>
-                  <input autoFocus required maxLength={20} placeholder="e.g. MAT" value={subjectCode} onChange={(event) => setSubjectCode(event.target.value.toUpperCase())} />
+                  <input autoFocus required maxLength={20} placeholder="e.g. MAT" value={subjectCode} onChange={(event) => updateCatalogDraft({ subjectCode: event.target.value.toUpperCase() })} />
                 </label>
                 <label className="form-field">
                   <span>Subject name <b>*</b></span>
-                  <input required maxLength={100} placeholder="e.g. Mathematics" value={subjectName} onChange={(event) => setSubjectName(event.target.value)} />
+                  <input required maxLength={100} placeholder="e.g. Mathematics" value={subjectName} onChange={(event) => updateCatalogDraft({ subjectName: event.target.value })} />
                 </label>
                 <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Add subject"}</button>
               </div>

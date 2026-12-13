@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BookOpen, Check, Download, FileText, Printer, RefreshCw, Save, UsersRound, X } from "lucide-react";
+import { Check, Download, FileText, Printer, RefreshCw, Save, Search, X } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
-import { buildStudentAverages, positionLabel } from "../lib/reporting";
+import { buildClassSubjectTotals, buildStudentAverages, positionLabel, type ClassSubjectScore, type ClassSubjectTotal } from "../lib/reporting";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type AcademicYear = { id: string; name: string; is_active: boolean };
 type SchoolTerm = { id: string; number: "first" | "second" | "third"; is_open: boolean };
@@ -25,11 +26,27 @@ type ApprovedResult = {
   scaled_examination: number | null;
   overall_total: number | null;
   position: number | null;
+  updated_at: string;
 };
-type ClassReport = { id: string; name: string; enrolled: number; female: number; male: number; other: number };
-type ExamReport = Examination & { subject_name: string; term_name: string; approved_count: number; average: number | null; highest: number | null };
 type GradeScale = { id: string; grade: string; min_mark: number; max_mark: number; remark: string; is_active: boolean };
 type PublishedResult = ApprovedResult & { exam: Examination };
+type ReportsViewDraft = {
+  yearId: string;
+  termId: string;
+  classId: string;
+  studentSearch: string;
+  leaderboardClassId?: string;
+};
+type ReportStudentDraft = { student: Student; classId: string } | null;
+const emptyReportsViewDraft: ReportsViewDraft = {
+  yearId: "", termId: "", classId: "", studentSearch: "",
+};
+type ClassSubjectMatrix = {
+  schoolClass: SchoolClass;
+  subjects: Subject[];
+  rows: Array<ClassSubjectTotal & { student: Student }>;
+  studentCount: number;
+};
 type ReportDetails = {
   attendance_open_days: string;
   attendance_present_days: string;
@@ -42,6 +59,8 @@ type ReportDetails = {
   next_term_begins: string;
   vacation_begins: string;
 };
+type ReportCardTermDraft = { details: ReportDetails; dirty: boolean };
+type ReportCardDraft = { termId: string; byTerm: Record<string, ReportCardTermDraft> };
 
 const emptyReportDetails: ReportDetails = {
   attendance_open_days: "",
@@ -85,23 +104,18 @@ export function ReportsPage() {
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [terms, setTerms] = useState<SchoolTerm[]>([]);
-  const [classReports, setClassReports] = useState<ClassReport[]>([]);
+  const [examinations, setExaminations] = useState<Examination[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [examReports, setExamReports] = useState<ExamReport[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [publishedResults, setPublishedResults] = useState<PublishedResult[]>([]);
   const [gradeScales, setGradeScales] = useState<GradeScale[]>([]);
   const [schoolName, setSchoolName] = useState("BAREKUMA D/A JHS");
-  const [yearId, setYearId] = useState("");
-  const [termId, setTermId] = useState("");
-  const [leaderboardClassId, setLeaderboardClassId] = useState("");
-  const [classSbaId, setClassSbaId] = useState("");
-  const [classSbaSubjectId, setClassSbaSubjectId] = useState("");
-  const [classSbaTermId, setClassSbaTermId] = useState("");
-  const [reportStudent, setReportStudent] = useState<{ student: Student; classId: string } | null>(null);
+  const [viewDraft, setViewDraft] = useSessionDraft("reports:view", emptyReportsViewDraft);
+  const { yearId, termId } = viewDraft;
+  const updateViewDraft = (patch: Partial<ReportsViewDraft>) => setViewDraft((current) => ({ ...current, ...patch }));
+  const [reportStudent, setReportStudent, clearReportStudent] = useSessionDraft<ReportStudentDraft>("reports:active-report-card", null);
   const [toast, setToast] = useState<string | null>(null);
-  const [printLeaderboardOnly, setPrintLeaderboardOnly] = useState(false);
-  const [printClassSbaOnly, setPrintClassSbaOnly] = useState(false);
+  const [printClassReport, setPrintClassReport] = useState(false);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [reportLoading, setReportLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +143,10 @@ export function ReportsPage() {
       setSubjects((subjectsResult.data ?? []) as Subject[]);
       setGradeScales((gradesResult.data ?? []) as GradeScale[]);
       setSchoolName(settingsResult.data?.school_name || "BAREKUMA D/A JHS");
-      setYearId((current) => current || yearRows.find((year) => year.is_active)?.id || yearRows[0]?.id || "");
+      setViewDraft((current) => ({
+        ...current,
+        yearId: current.yearId || yearRows.find((year) => year.is_active)?.id || yearRows[0]?.id || "",
+      }));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load report filters.");
       setYears([]);
@@ -143,9 +160,8 @@ export function ReportsPage() {
   const loadReport = useCallback(async () => {
     if (profile?.role !== "admin" || !yearId) {
       setTerms([]);
-      setClassReports([]);
+      setExaminations([]);
       setEnrollments([]);
-      setExamReports([]);
       setStudents([]);
       setPublishedResults([]);
       setReportLoading(false);
@@ -166,9 +182,9 @@ export function ReportsPage() {
       const currentTermId = termId === "all"
         ? ""
         : termId || termRows.find((term) => term.is_open)?.id || termRows[0]?.id || "";
-      if (!termId && currentTermId) setTermId(currentTermId);
+      if (!termId && currentTermId) updateViewDraft({ termId: currentTermId });
       const allExams = (examsResult.data ?? []) as Examination[];
-      const filteredExams = allExams.filter((exam) => !currentTermId || exam.term_id === currentTermId);
+      setExaminations(allExams);
       const enrollmentRows = (enrollmentResult.data ?? []) as Enrollment[];
       setEnrollments(enrollmentRows);
       const studentIds = [...new Set(enrollmentRows.map((row) => row.student_id))];
@@ -178,7 +194,7 @@ export function ReportsPage() {
           ? supabase.from("students").select("id, student_id, first_name, middle_name, surname, gender, status").in("id", studentIds)
           : Promise.resolve({ data: [], error: null }),
         examIds.length
-          ? supabase.from("examination_results").select("id, examination_id, student_id, individual_test, group_work, class_test, project, raw_sba, scaled_sba, examination_mark, scaled_examination, overall_total, position").in("examination_id", examIds).in("status", ["approved", "locked"]).not("overall_total", "is", null)
+          ? supabase.from("examination_results").select("id, examination_id, student_id, individual_test, group_work, class_test, project, raw_sba, scaled_sba, examination_mark, scaled_examination, overall_total, position, updated_at").in("examination_id", examIds).in("status", ["approved", "locked"]).not("overall_total", "is", null).order("updated_at", { ascending: false })
           : Promise.resolve({ data: [], error: null }),
       ]);
       const secondError = studentsResult.error ?? resultsResult.error;
@@ -194,108 +210,64 @@ export function ReportsPage() {
           if (!exam || classByStudent.get(result.student_id) !== exam.class_id) return [];
           return [{ ...result, exam }];
         }));
-      const enrollmentsByClass = new Map<string, Enrollment[]>();
-      for (const enrollment of enrollmentRows) {
-        const group = enrollmentsByClass.get(enrollment.class_id) ?? [];
-        group.push(enrollment);
-        enrollmentsByClass.set(enrollment.class_id, group);
-      }
-      setClassReports(classes.map((schoolClass) => {
-        const studentRows = (enrollmentsByClass.get(schoolClass.id) ?? [])
-          .map((enrollment) => studentMap.get(enrollment.student_id))
-          .filter((student): student is Student => Boolean(student));
-        return {
-          id: schoolClass.id,
-          name: schoolClass.name,
-          enrolled: studentRows.length,
-          female: studentRows.filter((student) => student.gender === "female").length,
-          male: studentRows.filter((student) => student.gender === "male").length,
-          other: studentRows.filter((student) => student.gender === "other").length,
-        };
-      }));
-
-      const termMap = new Map(termRows.map((term) => [term.id, termTitle(term.number)]));
-      const subjectMap = new Map(subjects.map((subject) => [subject.id, subject.name]));
-      const scoresByExam = new Map<string, number[]>();
-      for (const result of (resultsResult.data ?? []) as ApprovedResult[]) {
-        if (!filteredExams.some((exam) => exam.id === result.examination_id)) continue;
-        const exam = examMap.get(result.examination_id);
-        if (!exam || classByStudent.get(result.student_id) !== exam.class_id) continue;
-        if (result.overall_total == null) continue;
-        const scores = scoresByExam.get(result.examination_id) ?? [];
-        scores.push(Number(result.overall_total));
-        scoresByExam.set(result.examination_id, scores);
-      }
-      setExamReports(filteredExams.map((exam) => {
-        const scores = scoresByExam.get(exam.id) ?? [];
-        return {
-          ...exam,
-          subject_name: subjectMap.get(exam.subject_id) ?? "Subject",
-          term_name: termMap.get(exam.term_id) ?? "Term",
-          approved_count: scores.length,
-          average: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
-          highest: scores.length ? Math.max(...scores) : null,
-        };
-      }));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load the school reports.");
-      setClassReports([]);
+      setExaminations([]);
       setEnrollments([]);
-      setExamReports([]);
       setStudents([]);
       setPublishedResults([]);
     } finally {
       setReportLoading(false);
     }
-  }, [classes, profile?.role, subjects, termId, yearId]);
+  }, [profile?.role, termId, yearId]);
 
   useEffect(() => { void loadMetadata(); }, [loadMetadata]);
   useEffect(() => { void loadReport(); }, [loadReport]);
 
   const selectedYear = years.find((year) => year.id === yearId);
-  const totalEnrolled = classReports.reduce((sum, item) => sum + item.enrolled, 0);
-  const approvedResultCount = examReports.reduce((sum, item) => sum + item.approved_count, 0);
-  const averageApproved = useMemo(() => {
-    const weightedTotal = examReports.reduce((sum, item) => sum + (item.average ?? 0) * item.approved_count, 0);
-    return approvedResultCount ? weightedTotal / approvedResultCount : null;
-  }, [approvedResultCount, examReports]);
   const studentById = useMemo(() => new Map(students.map((student) => [student.id, student])), [students]);
   const classById = useMemo(() => new Map(classes.map((schoolClass) => [schoolClass.id, schoolClass.name])), [classes]);
-  const leaderboard = useMemo(() => {
-    const scores = publishedResults
-      .filter((result) => termId === "all" || !termId || result.exam.term_id === termId)
+  const classSubjectMatrices = useMemo<ClassSubjectMatrix[]>(() => classes.map((schoolClass) => {
+    const classEnrollments = enrollments.filter((enrollment) => enrollment.class_id === schoolClass.id);
+    const classStudents = classEnrollments
+      .map((enrollment) => studentById.get(enrollment.student_id))
+      .filter((student): student is Student => Boolean(student));
+    const subjectIds = [...new Set(examinations
+      .filter((exam) => exam.class_id === schoolClass.id && (termId === "all" || !termId || exam.term_id === termId))
+      .map((exam) => exam.subject_id))];
+    const classScores: ClassSubjectScore[] = publishedResults
+      .filter((result) => result.exam.class_id === schoolClass.id
+        && (termId === "all" || !termId || result.exam.term_id === termId))
       .map((result) => ({
         studentId: result.student_id,
-        classId: result.exam.class_id,
+        subjectId: result.exam.subject_id,
         total: result.overall_total == null ? null : Number(result.overall_total),
       }));
-    return buildStudentAverages(scores, leaderboardClassId || undefined)
-      .flatMap((entry) => {
-        const student = studentById.get(entry.studentId);
-        return student ? [{ ...entry, student }] : [];
-      });
-  }, [leaderboardClassId, publishedResults, studentById, termId]);
-  const selectedClass = classes.find((schoolClass) => schoolClass.id === classSbaId);
-  const classSbaStudents = useMemo(() => {
-    const enrolledIds = new Set(enrollments
-      .filter((enrollment) => enrollment.class_id === classSbaId)
-      .map((enrollment) => enrollment.student_id));
-    return [...enrolledIds]
-      .flatMap((studentId) => {
-        const student = studentById.get(studentId);
-        return student ? [student] : [];
-      })
-      .sort((left, right) => left.surname.localeCompare(right.surname) || left.first_name.localeCompare(right.first_name));
-  }, [classSbaId, enrollments, studentById]);
-  const classSbaResults = useMemo(() => publishedResults
-    .filter((result) => result.exam.class_id === classSbaId
-      && result.exam.subject_id === classSbaSubjectId
-      && result.exam.term_id === classSbaTermId),
-  [classSbaId, classSbaSubjectId, classSbaTermId, publishedResults]);
-  const classSbaResultByStudent = useMemo(
-    () => new Map(classSbaResults.map((result) => [result.student_id, result])),
-    [classSbaResults],
-  );
+    const totals = buildClassSubjectTotals(classStudents.map((student) => student.id), subjectIds, classScores);
+    return {
+      schoolClass,
+      subjects: subjectIds
+        .map((subjectId) => subjects.find((subject) => subject.id === subjectId))
+        .filter((subject): subject is Subject => Boolean(subject))
+        .sort((left, right) => left.name.localeCompare(right.name)),
+      rows: totals.flatMap((row) => {
+        const student = studentById.get(row.studentId);
+        return student ? [{ ...row, student }] : [];
+      }),
+      studentCount: classStudents.length,
+    };
+  }), [classes, enrollments, examinations, publishedResults, studentById, subjects, termId]);
+  const selectedMatrix = classSubjectMatrices.find((matrix) => matrix.schoolClass.id === (viewDraft.classId || viewDraft.leaderboardClassId))
+    ?? classSubjectMatrices[0];
+  const studentSearch = viewDraft.studentSearch ?? "";
+  const visibleMatrixRows = useMemo(() => {
+    if (!selectedMatrix) return [];
+    const searchTerm = studentSearch.trim().toLocaleLowerCase();
+    return searchTerm ? selectedMatrix.rows.filter((row) =>
+      `${row.student.first_name} ${row.student.middle_name ?? ""} ${row.student.surname} ${row.student.student_id}`
+        .toLocaleLowerCase().includes(searchTerm),
+    ) : selectedMatrix.rows;
+  }, [selectedMatrix, studentSearch]);
   const loading = metadataLoading || reportLoading;
 
   useEffect(() => {
@@ -304,31 +276,12 @@ export function ReportsPage() {
     return () => window.clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
-    if (!printLeaderboardOnly) return;
-    const finishPrint = () => setPrintLeaderboardOnly(false);
+    if (!printClassReport) return;
+    const finishPrint = () => setPrintClassReport(false);
     window.addEventListener("afterprint", finishPrint);
     window.requestAnimationFrame(() => window.print());
     return () => window.removeEventListener("afterprint", finishPrint);
-  }, [printLeaderboardOnly]);
-  useEffect(() => {
-    if (!printClassSbaOnly) return;
-    const finishPrint = () => setPrintClassSbaOnly(false);
-    window.addEventListener("afterprint", finishPrint);
-    window.requestAnimationFrame(() => window.print());
-    return () => window.removeEventListener("afterprint", finishPrint);
-  }, [printClassSbaOnly]);
-
-  function openClassSba(classId: string) {
-    setClassSbaId(classId);
-    setClassSbaSubjectId(subjects[0]?.id ?? "");
-    setClassSbaTermId(termId && termId !== "all"
-      ? termId
-      : terms.find((term) => term.is_open)?.id ?? terms[0]?.id ?? "");
-    window.setTimeout(() => document.getElementById("class-sba-register")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    }), 0);
-  }
+  }, [printClassReport]);
 
   if (!profile) return null;
   if (profile.role !== "admin") {
@@ -366,11 +319,21 @@ export function ReportsPage() {
     onClose: () => void;
     onSaved: () => void;
   }) {
-    const [termId, setTermId] = useState(preferredTermId || terms[0]?.id || "");
-    const [details, setDetails] = useState<ReportDetails>(emptyReportDetails);
+    const [reportDraft, setReportDraft] = useSessionDraft<ReportCardDraft>(
+      `reports:terminal-report:${student.id}:${yearId}`,
+      { termId: preferredTermId || terms[0]?.id || "", byTerm: {} },
+    );
+    const { termId } = reportDraft;
+    const details = reportDraft.byTerm[termId]?.details ?? emptyReportDetails;
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+      if (termId && !terms.some((term) => term.id === termId)) {
+        setReportDraft((current) => ({ ...current, termId: preferredTermId || terms[0]?.id || "" }));
+      }
+    }, [preferredTermId, setReportDraft, termId, terms]);
 
     useEffect(() => {
       let active = true;
@@ -387,11 +350,7 @@ export function ReportsPage() {
             .maybeSingle();
           if (loadError) throw new Error(loadError.message);
           if (!active) return;
-          if (!data) {
-            setDetails(emptyReportDetails);
-            return;
-          }
-          setDetails({
+          const savedDetails: ReportDetails = data ? {
             attendance_open_days: data.attendance_open_days == null ? "" : String(data.attendance_open_days),
             attendance_present_days: data.attendance_present_days == null ? "" : String(data.attendance_present_days),
             attitude: data.attitude ?? "",
@@ -402,6 +361,13 @@ export function ReportsPage() {
             promoted_to: data.promoted_to ?? "",
             next_term_begins: data.next_term_begins ?? "",
             vacation_begins: data.vacation_begins ?? "",
+          } : emptyReportDetails;
+          setReportDraft((current) => {
+            if (current.byTerm[termId]?.dirty) return current;
+            return {
+              ...current,
+              byTerm: { ...current.byTerm, [termId]: { details: savedDetails, dirty: false } },
+            };
           });
         } catch (loadError) {
           if (active) setError(loadError instanceof Error ? loadError.message : "Could not load saved report-card details.");
@@ -427,7 +393,19 @@ export function ReportsPage() {
     ).find((entry) => entry.studentId === student.id);
     const selectedTerm = terms.find((term) => term.id === termId);
     function update<K extends keyof ReportDetails>(field: K, value: ReportDetails[K]) {
-      setDetails((current) => ({ ...current, [field]: value }));
+      setReportDraft((current) => {
+        const saved = current.byTerm[current.termId];
+        return {
+          ...current,
+          byTerm: {
+            ...current.byTerm,
+            [current.termId]: {
+              details: { ...(saved?.details ?? emptyReportDetails), [field]: value },
+              dirty: true,
+            },
+          },
+        };
+      });
     }
 
     async function saveReport() {
@@ -463,6 +441,14 @@ export function ReportsPage() {
           vacation_begins: details.vacation_begins || null,
         }, { onConflict: "student_id,academic_year_id,term_id" });
         if (saveError) throw new Error(saveError.message);
+        setReportDraft((current) => {
+          const saved = current.byTerm[termId];
+          if (!saved || JSON.stringify(saved.details) !== JSON.stringify(details)) return current;
+          return {
+            ...current,
+            byTerm: { ...current.byTerm, [termId]: { ...saved, dirty: false } },
+          };
+        });
         onSaved();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : "Could not save terminal report details.");
@@ -480,7 +466,7 @@ export function ReportsPage() {
           </header>
           {error && <div className="form-alert form-alert-error" role="alert">{error}</div>}
           <div className="report-card-period no-print">
-            <label className="form-field"><span>Term</span><select value={termId} onChange={(event) => setTermId(event.target.value)}><option value="">Select term</option>{terms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}</select></label>
+            <label className="form-field"><span>Term</span><select value={termId} onChange={(event) => setReportDraft((current) => ({ ...current, termId: event.target.value }))}><option value="">Select term</option>{terms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}</select></label>
             {loading && <span className="muted-copy">Loading saved report details…</span>}
           </div>
           <article className="terminal-report-card">
@@ -533,134 +519,80 @@ export function ReportsPage() {
   }
 
   return (
-    <section className={`reports-page${printLeaderboardOnly ? " reports-page-printing-leaderboard" : ""}${printClassSbaOnly ? " reports-page-printing-class-sba" : ""}${reportStudent ? " reports-page-printing-report" : ""}`}>
+    <section className={`reports-page${printClassReport ? " reports-page-printing-matrix" : ""}${reportStudent ? " reports-page-printing-report" : ""}`}>
       <div className="page-heading-row catalog-heading">
-        <div><p className="eyebrow">SCHOOL ANALYTICS</p><h1>Reports</h1><p className="page-date">Review enrolment, published outcomes, and class performance.</p></div>
-        <div className="report-actions"><button className="button button-outline" onClick={() => window.print()}><Printer size={15} /> Print</button><button className="pagination-button" onClick={() => void loadReport()} disabled={loading}><RefreshCw size={13} /> Refresh</button></div>
+        <div><p className="eyebrow">SCHOOL ANALYTICS</p><h1>Reports</h1><p className="page-date">Compare published subject totals and class positions.</p></div>
+        <div className="report-actions"><button className="pagination-button" onClick={() => void loadReport()} disabled={loading}><RefreshCw size={13} /> Refresh</button></div>
       </div>
       {error && <div className="students-error catalog-error" role="alert"><div><strong>Could not load reports</strong><p>{error}</p></div><button className="button button-outline" onClick={() => { void loadMetadata(); void loadReport(); }}>Retry</button></div>}
       {toast && <div className="student-toast" role="status"><Check size={16} />{toast}</div>}
 
       <div className="report-toolbar">
-        <label className="select-filter"><span>Academic year</span><select aria-label="Report academic year" value={yearId} onChange={(event) => { setYearId(event.target.value); setTermId(""); }} disabled={metadataLoading}><option value="">Select year</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_active ? " · Active" : ""}</option>)}</select></label>
-        <label className="select-filter"><span>Term</span><select aria-label="Report term" value={termId} onChange={(event) => { setTermId(event.target.value); if (event.target.value && event.target.value !== "all") setClassSbaTermId(event.target.value); }} disabled={!yearId || metadataLoading}><option value="">Choose a term</option><option value="all">All terms</option>{terms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}{term.is_open ? " · Open" : ""}</option>)}</select></label>
-        <label className="select-filter"><span>Leaderboard</span><select aria-label="Leaderboard class" value={leaderboardClassId} onChange={(event) => setLeaderboardClassId(event.target.value)} disabled={metadataLoading}><option value="">All classes</option>{classes.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}</select></label>
+        <label className="select-filter"><span>Academic year</span><select aria-label="Report academic year" value={yearId} onChange={(event) => updateViewDraft({ yearId: event.target.value, termId: "" })} disabled={metadataLoading}><option value="">Select year</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_active ? " · Active" : ""}</option>)}</select></label>
+        <label className="select-filter"><span>Term</span><select aria-label="Report term" value={termId} onChange={(event) => updateViewDraft({ termId: event.target.value })} disabled={!yearId || metadataLoading}><option value="">Choose a term</option><option value="all">All terms</option>{terms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}{term.is_open ? " · Open" : ""}</option>)}</select></label>
         <span className="report-period">{selectedYear?.name ?? "No academic year selected"}</span>
       </div>
 
-      <div className="exam-summary report-summary">
-        <article className="student-summary-card"><span className="student-summary-icon"><UsersRound size={18} /></span><div><span>Currently enrolled</span><strong>{loading ? "—" : totalEnrolled}</strong></div></article>
-        <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-gold"><FileText size={18} /></span><div><span>Published student results</span><strong>{loading ? "—" : approvedResultCount}</strong></div></article>
-        <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-lilac"><BookOpen size={18} /></span><div><span>Average published total</span><strong>{loading ? "—" : formattedNumber(averageApproved)}</strong></div></article>
+      <div className="report-class-tabs" role="group" aria-label="Select class report">
+        {classSubjectMatrices.map((matrix) => <button
+          key={matrix.schoolClass.id}
+          type="button"
+          aria-pressed={selectedMatrix?.schoolClass.id === matrix.schoolClass.id}
+          className={`report-class-tab${selectedMatrix?.schoolClass.id === matrix.schoolClass.id ? " report-class-tab-active" : ""}`}
+          onClick={() => updateViewDraft({ classId: matrix.schoolClass.id })}
+        >{matrix.schoolClass.name}</button>)}
       </div>
 
-      <div className="panel report-panel leaderboard-panel">
+      <div className="panel report-panel class-matrix-panel">
         <div className="students-toolbar">
-          <div className="students-toolbar-title"><div><p className="eyebrow">STUDENT PERFORMANCE</p><h2>{leaderboardClassId ? `${classById.get(leaderboardClassId) ?? "Class"} leaderboard` : "School leaderboard"}</h2></div><span className="record-count">{leaderboard.length} students ranked</span></div>
+          <div className="students-toolbar-title"><div><p className="eyebrow">SUBJECT TOTALS BY CLASS</p><h2>{selectedMatrix?.schoolClass.name ?? "Class report"}</h2></div><span className="record-count">{visibleMatrixRows.length} students</span></div>
           <div className="report-actions">
-            <button className="button button-outline" disabled={loading || leaderboard.length === 0} onClick={() => setPrintLeaderboardOnly(true)}><Printer size={14} /> Print class list</button>
-            <button className="pagination-button" disabled={loading || leaderboard.length === 0} onClick={() => downloadCsv(`student-leaderboard-${selectedYear?.name ?? "report"}.csv`, [["Position", "Student ID", "Student", "Class", "Average / 100", "Subjects with results"], ...leaderboard.map((entry) => [positionLabel(entry.position), entry.student.student_id, `${entry.student.surname}, ${entry.student.first_name}${entry.student.middle_name ? ` ${entry.student.middle_name}` : ""}`, classById.get(entry.classId) ?? "Class", formattedNumber(entry.average), entry.subjectCount])])}><Download size={13} /> Export CSV</button>
+            <label className="student-search report-matrix-search"><Search size={15} /><input type="search" value={studentSearch} placeholder="Search student name" aria-label="Search students in class report" onChange={(event) => updateViewDraft({ studentSearch: event.target.value })} /></label>
+            <button className="button button-outline" disabled={loading || !selectedMatrix} onClick={() => setPrintClassReport(true)}><Printer size={14} /> Print class report</button>
+            <button className="pagination-button" disabled={loading || !selectedMatrix} onClick={() => {
+              if (!selectedMatrix) return;
+              downloadCsv(`subject-totals-${selectedMatrix.schoolClass.name}-${selectedYear?.name ?? "report"}.csv`, [
+                ["Student name", ...selectedMatrix.subjects.map((subject) => subject.name), "Overall subject total", "Position"],
+                ...visibleMatrixRows.map((row) => [
+                  `${row.student.surname}, ${row.student.first_name}${row.student.middle_name ? ` ${row.student.middle_name}` : ""}`,
+                  ...selectedMatrix.subjects.map((subject) => row.subjectTotals[subject.id] ?? ""),
+                  row.total ?? "",
+                  positionLabel(row.position),
+                ]),
+              ]);
+            }}><Download size={13} /> Export CSV</button>
           </div>
         </div>
-        <div className="leaderboard-print-heading"><h1>{schoolName}</h1><h2>CLASS PERFORMANCE LIST</h2><p>{selectedYear?.name ?? "Academic year"} · {termId && termId !== "all" ? termTitle(terms.find((term) => term.id === termId)?.number ?? "first") : "All terms"} · {leaderboardClassId ? classById.get(leaderboardClassId) : "All classes"}</p></div>
-        <div className="table-scroll">
-          <table className="simple-table report-table leaderboard-table">
-            <thead><tr><th>Position</th><th>Student ID</th><th>Name of student</th><th>Class</th><th>Average total / 100</th><th>Results included</th><th className="no-print">Report card</th></tr></thead>
-            <tbody>{loading ? Array.from({ length: 4 }, (_, index) => <tr key={index}><td colSpan={7}><span className="student-row-skeleton" /></td></tr>)
-              : leaderboard.length ? leaderboard.map((entry) => <tr key={`${entry.classId}-${entry.student.id}`}>
-                <td><strong>{positionLabel(entry.position)}</strong></td><td>{entry.student.student_id}</td>
-                <td><strong>{entry.student.surname}, {entry.student.first_name}{entry.student.middle_name ? ` ${entry.student.middle_name}` : ""}</strong></td>
-                <td>{classById.get(entry.classId) ?? "—"}</td><td>{formattedNumber(entry.average)}</td><td>{entry.subjectCount}</td>
-                <td className="no-print"><button className="exam-action" onClick={() => setReportStudent({ student: entry.student, classId: entry.classId })}><FileText size={13} /> View report</button></td>
-              </tr>)
-                : <tr><td colSpan={7}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>No published student results for this period</strong><p>Students appear here after their teachers publish complete results.</p></div></td></tr>}</tbody>
-          </table>
+        <div className="class-matrix-print-heading">
+          <h1>{schoolName}</h1><h2>CLASS SUBJECT TOTALS</h2>
+          <p>{selectedYear?.name ?? "Academic year"} · {termId && termId !== "all" ? termTitle(terms.find((term) => term.id === termId)?.number ?? "first") : "All terms"} · {selectedMatrix?.schoolClass.name ?? "Class"}</p>
         </div>
-        <div className="exam-table-footer"><span>Ranking uses the average of each student’s available published subject totals; ties share a position and the next position is skipped.</span></div>
-      </div>
-
-      <div className="panel report-panel">
-        <div className="students-toolbar">
-          <div className="students-toolbar-title"><div><p className="eyebrow">ENROLMENT</p><h2>Students by class</h2></div><span className="record-count">{classReports.length} classes</span></div>
-          <button className="pagination-button" disabled={loading || classReports.length === 0} onClick={() => downloadCsv(`enrolment-${selectedYear?.name ?? "report"}.csv`, [["Class", "Enrolled", "Female", "Male", "Legacy gender"], ...classReports.map((item) => [item.name, item.enrolled, item.female, item.male, item.other])])}><Download size={13} /> Export CSV</button>
-        </div>
-        <div className="table-scroll">
-          <table className="simple-table report-table">
-            <thead><tr><th>Class</th><th>Enrolled</th><th>Female</th><th>Male</th><th>Legacy gender</th><th>Results</th></tr></thead>
-            <tbody>{loading ? Array.from({ length: 3 }, (_, index) => <tr key={index}><td colSpan={6}><span className="student-row-skeleton" /></td></tr>)
-              : classReports.length ? classReports.map((item) => <tr key={item.id}><td><button className="class-report-class-link" onClick={() => openClassSba(item.id)}>{item.name}</button></td><td>{item.enrolled}</td><td>{item.female}</td><td>{item.male}</td><td>{item.other}</td><td><button className="exam-action" onClick={() => openClassSba(item.id)}>View class SBA</button></td></tr>)
-                : <tr><td colSpan={6}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>No enrolment data for this year</strong><p>Active student enrolments will be summarized here.</p></div></td></tr>}</tbody>
-          </table>
-        </div>
-      </div>
-
-      {selectedClass && (
-        <div className="panel report-panel class-sba-panel" id="class-sba-register">
-          <div className="students-toolbar">
-            <div className="students-toolbar-title"><div><p className="eyebrow">SBA CUMULATIVE RECORD</p><h2>{selectedClass.name} · {subjects.find((subject) => subject.id === classSbaSubjectId)?.name ?? "Select subject"}</h2></div><span className="record-count">{classSbaStudents.length} students on roll</span></div>
-            <div className="report-actions">
-              <button className="button button-outline" disabled={!classSbaSubjectId || !classSbaTermId || classSbaStudents.length === 0} onClick={() => setPrintClassSbaOnly(true)}><Printer size={14} /> Print SBA sheet</button>
-              <button className="pagination-button" onClick={() => { setClassSbaId(""); setClassSbaSubjectId(""); }}><X size={14} /> Close</button>
-            </div>
-          </div>
-          <div className="class-sba-controls no-print">
-            <div className="class-sba-subject-tabs" role="group" aria-label="SBA subjects">
-              {subjects.map((subject) => <button key={subject.id} type="button" aria-pressed={classSbaSubjectId === subject.id} className={`class-sba-subject-tab${classSbaSubjectId === subject.id ? " class-sba-subject-tab-active" : ""}`} onClick={() => setClassSbaSubjectId(subject.id)}>{subject.name}</button>)}
-            </div>
-            <label className="select-filter"><span>Term</span><select aria-label="SBA register term" value={classSbaTermId} onChange={(event) => setClassSbaTermId(event.target.value)}><option value="">Select term</option>{terms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}{term.is_open ? " · Open" : ""}</option>)}</select></label>
-          </div>
-          <div className="class-sba-print-heading">
-            <h1>{schoolName}</h1><h2>SCHOOL-BASED ASSESSMENT CUMULATIVE RECORD</h2>
-            <p>{selectedYear?.name ?? "Academic year"} · {termTitle(terms.find((term) => term.id === classSbaTermId)?.number ?? "first")} · {selectedClass.name} · {subjects.find((subject) => subject.id === classSbaSubjectId)?.name ?? "Subject"}</p>
-            <p>Prepared by: {profile.full_name} · Number on roll: {classSbaStudents.length}</p>
-          </div>
-          <div className="table-scroll class-sba-table-scroll">
-            <table className="simple-table class-sba-table">
+        {loading && (!selectedMatrix || !selectedMatrix.subjects.length)
+          ? <div className="students-empty"><span className="student-row-skeleton" /><strong>Loading class subject totals…</strong></div>
+          : !selectedMatrix ? <div className="students-empty"><strong>No classes are available for this report.</strong></div>
+            : !selectedMatrix.subjects.length ? <div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>No examinations for this class and period</strong><p>Create examinations for this class and academic period to show subject totals.</p></div>
+          : <div className="table-scroll class-matrix-scroll">
+            <table className="simple-table report-table class-subject-matrix">
               <thead><tr>
-                <th>Ser.<small>No.</small></th><th className="class-sba-student-column">Name of Pupils/Students</th>
-                <th>Individual Test<small>15</small></th><th>Group Work<small>15</small></th><th>Class Test<small>15</small></th><th>Project<small>15</small></th>
-                <th>Total<small>60</small></th><th>60 Marks Scaled to 50 Marks<small>50</small></th><th>End of Term Exams<small>100</small></th>
-                <th>50%<small>50</small></th><th>Overall Total<small>50 + 50</small></th><th>Position/Grade</th>
+                <th className="class-matrix-student-column">Student name</th>
+                {selectedMatrix.subjects.map((subject) => <th key={subject.id}>{subject.name}</th>)}
+                <th className="class-matrix-total-column">Overall subject total</th><th className="class-matrix-position-column">Position</th>
               </tr></thead>
-              <tbody>{classSbaStudents.length ? classSbaStudents.map((student, index) => {
-                const result = classSbaResultByStudent.get(student.id);
-                const total = result?.overall_total == null ? null : Number(result.overall_total);
-                const grade = total === null ? undefined : gradeScales.find((item) => total >= Number(item.min_mark) && total <= Number(item.max_mark));
-                return <tr key={student.id}>
-                  <td>{index + 1}</td>
-                  <td className="class-sba-student-column"><strong>{student.surname}, {student.first_name}{student.middle_name ? ` ${student.middle_name}` : ""}</strong><small>{student.student_id}</small></td>
-                  <td>{formattedNumber(result?.individual_test == null ? null : Number(result.individual_test))}</td>
-                  <td>{formattedNumber(result?.group_work == null ? null : Number(result.group_work))}</td>
-                  <td>{formattedNumber(result?.class_test == null ? null : Number(result.class_test))}</td>
-                  <td>{formattedNumber(result?.project == null ? null : Number(result.project))}</td>
-                  <td>{formattedNumber(result?.raw_sba == null ? null : Number(result.raw_sba))}</td>
-                  <td>{formattedNumber(result?.scaled_sba == null ? null : Number(result.scaled_sba))}</td>
-                  <td>{formattedNumber(result?.examination_mark == null ? null : Number(result.examination_mark))}</td>
-                  <td>{formattedNumber(result?.scaled_examination == null ? null : Number(result.scaled_examination))}</td>
-                  <td><strong>{formattedNumber(total)}</strong></td>
-                  <td>{result ? <><strong>{positionLabel(result.position)}</strong><small>{grade?.grade ?? "—"}</small></> : "—"}</td>
-                </tr>;
-              }) : <tr><td colSpan={12}>No currently enrolled students in this class.</td></tr>}</tbody>
+              <tbody>{loading ? Array.from({ length: 4 }, (_, index) => <tr key={index}><td colSpan={selectedMatrix.subjects.length + 3}><span className="student-row-skeleton" /></td></tr>)
+                : visibleMatrixRows.length ? visibleMatrixRows.map((row) => <tr key={row.student.id}>
+                  <td className="class-matrix-student-column">
+                    <button className="class-matrix-student-link" onClick={() => setReportStudent({ student: row.student, classId: selectedMatrix.schoolClass.id })}>
+                      {row.student.surname}, {row.student.first_name}{row.student.middle_name ? ` ${row.student.middle_name}` : ""}
+                    </button>
+                    <small>{row.student.student_id}</small>
+                  </td>
+                  {selectedMatrix.subjects.map((subject) => <td key={subject.id}>{formattedNumber(row.subjectTotals[subject.id] ?? null)}</td>)}
+                  <td className="class-matrix-total-column"><strong>{formattedNumber(row.total)}</strong></td>
+                  <td className="class-matrix-position-column"><strong>{positionLabel(row.position)}</strong></td>
+                </tr>) : <tr><td colSpan={selectedMatrix.subjects.length + 3}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>{studentSearch.trim() ? "No students match this search" : selectedMatrix.studentCount ? "No published subject results for this period" : "No students enrolled in this class"}</strong><p>{studentSearch.trim() ? "Try another student name or ID." : selectedMatrix.studentCount ? "Published subject marks will appear here when teachers submit results." : "Enrol students in this class and academic year to build its report."}</p></div></td></tr>}</tbody>
             </table>
-          </div>
-          {!classSbaResults.length && classSbaStudents.length > 0 && <div className="exam-table-footer"><span>No published marks for this subject and term yet. The class register is shown with blank result cells.</span></div>}
-        </div>
-      )}
-
-      <div className="panel report-panel">
-        <div className="students-toolbar">
-          <div className="students-toolbar-title"><div><p className="eyebrow">ASSESSMENT OUTCOMES</p><h2>Published examination results</h2></div><span className="record-count">{examReports.length} exams</span></div>
-          <button className="pagination-button" disabled={loading || examReports.length === 0} onClick={() => downloadCsv(`published-results-${selectedYear?.name ?? "report"}.csv`, [["Examination", "Class", "Subject", "Term", "Published students", "Average / 100", "Highest / 100"], ...examReports.map((item) => [item.name, classes.find((schoolClass) => schoolClass.id === item.class_id)?.name ?? "Class", item.subject_name, item.term_name, item.approved_count, item.average == null ? "" : formattedNumber(item.average), item.highest == null ? "" : formattedNumber(item.highest)])])}><Download size={13} /> Export CSV</button>
-        </div>
-        <div className="table-scroll">
-          <table className="simple-table report-table exam-report-table">
-            <thead><tr><th>Examination</th><th>Class</th><th>Subject</th><th>Term</th><th>Published</th><th>Average</th><th>Highest</th></tr></thead>
-            <tbody>{loading ? Array.from({ length: 3 }, (_, index) => <tr key={index}><td colSpan={7}><span className="student-row-skeleton" /></td></tr>)
-              : examReports.length ? examReports.map((item) => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{classes.find((schoolClass) => schoolClass.id === item.class_id)?.name ?? "—"}</td><td>{item.subject_name}</td><td>{item.term_name}</td><td>{item.approved_count}</td><td>{formattedNumber(item.average)}</td><td>{formattedNumber(item.highest)}</td></tr>)
-                : <tr><td colSpan={7}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>No examinations match this period</strong><p>Create examinations and publish teacher-submitted results to build this report.</p></div></td></tr>}</tbody>
-          </table>
-        </div>
-        <div className="exam-table-footer"><span>Only published results are included. Draft and returned marks are excluded.</span></div>
+          </div>}
+        <div className="exam-table-footer"><span>Subject values use the latest published result for each student and subject. Overall totals sum available subjects; positions are assigned when all listed subjects have published marks, with ties sharing a position.</span></div>
       </div>
       {reportStudent && (
         <ReportCardDialog
@@ -676,8 +608,8 @@ export function ReportsPage() {
           subjects={subjects}
           gradeScales={gradeScales}
           schoolName={schoolName}
-          onClose={() => setReportStudent(null)}
-          onSaved={() => { setReportStudent(null); setToast("Terminal report details saved."); }}
+          onClose={() => clearReportStudent(null)}
+          onSaved={() => { clearReportStudent(null); setToast("Terminal report details saved."); }}
         />
       )}
     </section>

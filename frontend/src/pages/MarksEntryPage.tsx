@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 import { calculateSbaMarks, rankCompleteResults } from "../lib/sba";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type Examination = {
   id: string;
@@ -36,6 +37,7 @@ type Result = {
 };
 type GradeScale = { id: string; grade: string; min_mark: number; max_mark: number; remark: string; is_active: boolean };
 type Marks = { individual_test: string; group_work: string; class_test: string; project: string; examination_mark: string };
+type MarksDraftByExam = Record<string, Record<string, Marks>>;
 type DraftRow = {
   examination_id: string;
   student_id: string;
@@ -138,7 +140,8 @@ export function MarksEntryPage() {
   const [teacherName, setTeacherName] = useState("");
   const [schoolName, setSchoolName] = useState("BAREKUMA D/A JHS");
   const [gradeScales, setGradeScales] = useState<GradeScale[]>([]);
-  const [studentSearch, setStudentSearch] = useState("");
+  const [studentSearch, setStudentSearch] = useSessionDraft(`marks-entry:${examId ?? "unknown"}:search`, "");
+  const [localMarksDrafts, setLocalMarksDrafts] = useSessionDraft<MarksDraftByExam>("marks-entry:pending-marks", {});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"save" | "submit" | "import" | "export" | null>(null);
   const [autoSaveStatus, setAutoSaveStatus] = useState<"saved" | "pending" | "saving" | "error">("saved");
@@ -147,8 +150,37 @@ export function MarksEntryPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dirtyStudentIds = useRef(new Set<string>());
   const marksRef = useRef<Record<string, Marks>>({});
+  const localMarksDraftsRef = useRef(localMarksDrafts);
   const autoSavePromise = useRef<Promise<void> | null>(null);
   const [autoSaveRevision, setAutoSaveRevision] = useState(0);
+
+  useEffect(() => {
+    localMarksDraftsRef.current = localMarksDrafts;
+  }, [localMarksDrafts]);
+
+  const updateLocalMarksDrafts = useCallback((
+    update: (current: MarksDraftByExam) => MarksDraftByExam,
+  ) => {
+    const next = update(localMarksDraftsRef.current);
+    localMarksDraftsRef.current = next;
+    setLocalMarksDrafts(next);
+  }, [setLocalMarksDrafts]);
+  const clearSavedMarksDrafts = useCallback((
+    targetExamId: string,
+    studentIds: string[],
+    snapshot: Record<string, Marks>,
+  ) => {
+    updateLocalMarksDrafts((current) => {
+      const remaining = { ...(current[targetExamId] ?? {}) };
+      for (const studentId of studentIds) {
+        if (isSameMarks(marksRef.current[studentId], snapshot[studentId])) delete remaining[studentId];
+      }
+      const next = { ...current };
+      if (Object.keys(remaining).length) next[targetExamId] = remaining;
+      else delete next[targetExamId];
+      return next;
+    });
+  }, [updateLocalMarksDrafts]);
 
   const loadPage = useCallback(async () => {
     if (!examId) {
@@ -201,12 +233,31 @@ export function MarksEntryPage() {
           examination_mark: result.examination_mark == null ? "" : String(result.examination_mark),
         };
       }
+      const currentStudentIds = new Set(((studentsResult.data ?? []) as Student[]).map((student) => student.id));
+      const savedDraft = localMarksDraftsRef.current[examId] ?? {};
+      const pendingDraft = Object.fromEntries(Object.entries(savedDraft)
+        .filter(([studentId, draft]) => currentStudentIds.has(studentId) && !isSameMarks(initialMarks[studentId], draft)));
+      const restoredMarks = { ...initialMarks, ...pendingDraft };
+      dirtyStudentIds.current = new Set(Object.keys(pendingDraft));
+      marksRef.current = restoredMarks;
+      if (Object.keys(pendingDraft).length) setAutoSaveStatus("pending");
+      else setAutoSaveStatus("saved");
+      updateLocalMarksDrafts((current) => {
+        const remaining = { ...(current[examId] ?? {}) };
+        for (const studentId of Object.keys(savedDraft)) {
+          if (currentStudentIds.has(studentId) && isSameMarks(initialMarks[studentId], savedDraft[studentId])) {
+            delete remaining[studentId];
+          }
+        }
+        const next = { ...current };
+        if (Object.keys(remaining).length) next[examId] = remaining;
+        else delete next[examId];
+        return next;
+      });
       setExam(currentExam);
-      dirtyStudentIds.current.clear();
-      setAutoSaveStatus("saved");
       setStudents((studentsResult.data ?? []) as Student[]);
       setResults(resultRows);
-      setMarks(initialMarks);
+      setMarks(restoredMarks);
       setGradeScales((gradeResult.data ?? []) as GradeScale[]);
       setSchoolName(settingsResult.data?.school_name || "BAREKUMA D/A JHS");
       setTeacherName(profile?.full_name ?? "");
@@ -222,7 +273,7 @@ export function MarksEntryPage() {
     } finally {
       setLoading(false);
     }
-  }, [examId, profile?.full_name, profile?.id]);
+  }, [examId, profile?.full_name, profile?.id, updateLocalMarksDrafts]);
 
   useEffect(() => { void loadPage(); }, [loadPage]);
 
@@ -273,7 +324,15 @@ export function MarksEntryPage() {
     dirtyStudentIds.current.add(studentId);
     setAutoSaveStatus("pending");
     setError(null);
+    const nextMarks = { ...(marks[studentId] ?? emptyMarks), [field]: value };
+    marksRef.current = { ...marksRef.current, [studentId]: nextMarks };
     setMarks((current) => ({ ...current, [studentId]: { ...(current[studentId] ?? emptyMarks), [field]: value } }));
+    if (examId) {
+      updateLocalMarksDrafts((current) => ({
+        ...current,
+        [examId]: { ...(current[examId] ?? {}), [studentId]: nextMarks },
+      }));
+    }
   }
 
   function moveToNextStudent(event: KeyboardEvent<HTMLInputElement>, rowIndex: number, fieldIndex: number) {
@@ -381,6 +440,7 @@ export function MarksEntryPage() {
         for (const studentId of idsToSave) {
           if (isSameMarks(marksRef.current[studentId], snapshot[studentId])) dirtyStudentIds.current.delete(studentId);
         }
+        if (exam) clearSavedMarksDrafts(exam.id, idsToSave, snapshot);
         setAutoSaveStatus(dirtyStudentIds.current.size ? "pending" : "saved");
         setAutoSaveRevision((value) => value + 1);
         return;
@@ -401,6 +461,7 @@ export function MarksEntryPage() {
           for (const studentId of idsToSave) {
             if (isSameMarks(marksRef.current[studentId], snapshot[studentId])) dirtyStudentIds.current.delete(studentId);
           }
+          clearSavedMarksDrafts(exam!.id, idsToSave, snapshot);
           setAutoSaveStatus(dirtyStudentIds.current.size ? "pending" : "saved");
         } catch (saveError) {
           setAutoSaveStatus("error");
@@ -413,7 +474,7 @@ export function MarksEntryPage() {
     }, 650);
 
     return () => window.clearTimeout(timer);
-  }, [autoSaveRevision, busy, editable, editableStudents, loading, marks, marksValid, resultMap, session]);
+  }, [autoSaveRevision, busy, clearSavedMarksDrafts, editable, editableStudents, exam, loading, marks, marksValid, resultMap, session]);
 
   async function handleSave() {
     if (!editable) return;
@@ -422,6 +483,7 @@ export function MarksEntryPage() {
     try {
       if (autoSavePromise.current) await autoSavePromise.current;
       if (await saveDrafts()) {
+        clearSavedMarksDrafts(exam!.id, editableStudents.map((student) => student.id), marks);
         dirtyStudentIds.current.clear();
         setAutoSaveStatus("saved");
         setToast("Marks saved.");
@@ -442,6 +504,7 @@ export function MarksEntryPage() {
     try {
       if (autoSavePromise.current) await autoSavePromise.current;
       if (!(await saveDrafts())) return;
+      clearSavedMarksDrafts(exam.id, editableStudents.map((student) => student.id), marks);
       dirtyStudentIds.current.clear();
       setAutoSaveStatus("saved");
       const { data, error: submitError } = await supabase.rpc("submit_exam_results", { p_examination_id: exam.id });
@@ -545,21 +608,25 @@ export function MarksEntryPage() {
       await workbook.xlsx.load(await file.arrayBuffer());
       const worksheet = workbook.getWorksheet("Marks");
       if (!worksheet) throw new Error('This workbook does not contain a "Marks" sheet. Download the system template and use it for import.');
-      if (worksheet.rowCount > students.length + 1) throw new Error("The workbook contains more rows than the current class register.");
       const headers = workbookHeaders.map((_, index) => workbookCellText(worksheet.getRow(1).getCell(index + 1).value));
       if (headers.some((header, index) => header !== workbookHeaders[index])) {
         throw new Error("The workbook columns do not match the system template. Do not rename or reorder the template headers.");
       }
+
+      const worksheetRows: Array<{ rowNumber: number; cells: string[] }> = [];
+      worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+        if (rowNumber === 1) return;
+        const cells = workbookHeaders.map((_, index) => workbookCellText(row.getCell(index + 1).value));
+        if (cells.some((cell) => cell !== "")) worksheetRows.push({ rowNumber, cells });
+      });
+      if (worksheetRows.length > students.length) throw new Error("The workbook contains more rows than the current class register.");
 
       const studentsById = new Map(students.map((student) => [student.student_id.toLocaleLowerCase(), student]));
       const seenIds = new Set<string>();
       const importRows: Array<{ studentId: string; values: Marks }> = [];
       const validationErrors: string[] = [];
       const currentMarks = marksRef.current;
-      for (let rowNumber = 2; rowNumber <= worksheet.rowCount; rowNumber += 1) {
-        const row = worksheet.getRow(rowNumber);
-        const cells = workbookHeaders.map((_, index) => workbookCellText(row.getCell(index + 1).value));
-        if (cells.every((cell) => cell === "")) continue;
+      for (const { rowNumber, cells } of worksheetRows) {
         const id = cells[0];
         if (!id) {
           validationErrors.push(`Row ${rowNumber}: Student ID is required.`);
@@ -607,6 +674,7 @@ export function MarksEntryPage() {
       if (pendingIds.length) {
         const pendingRows = prepareRows(pendingIds, currentMarks);
         if (!(await saveDrafts(pendingRows))) throw new Error("Unsaved on-screen marks could not be saved. Correct the error and try the import again.");
+        clearSavedMarksDrafts(exam.id, pendingIds, currentMarks);
       }
       dirtyStudentIds.current.clear();
       setAutoSaveStatus("saved");
@@ -632,7 +700,10 @@ export function MarksEntryPage() {
       if (refreshError) throw new Error(refreshError.message);
       setResults((refreshedResults ?? []) as Result[]);
       const importedValues = Object.fromEntries(importRows.map(({ studentId, values }) => [studentId, values]));
-      setMarks((current) => ({ ...current, ...importedValues }));
+      const nextMarks = { ...marksRef.current, ...importedValues };
+      marksRef.current = nextMarks;
+      setMarks(nextMarks);
+      clearSavedMarksDrafts(exam.id, importRows.map(({ studentId }) => studentId), nextMarks);
       setToast(`${rowsToImport.length} student mark row(s) imported successfully.`);
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : "Could not import the marks workbook.");

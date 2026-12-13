@@ -5,12 +5,17 @@ import { useAuth } from "../auth/AuthProvider";
 import { BrandMark } from "../components/Brand";
 import { sendPasswordReset, signIn } from "../lib/auth";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
+
+type LoginDraft = { mode: "login" | "recovery"; email: string };
+const emptyLoginDraft: LoginDraft = { mode: "login", email: "" };
 
 export function LoginPage() {
   const navigate = useNavigate();
   const { session, loading, profileLoading } = useAuth();
-  const [mode, setMode] = useState<"login" | "recovery">("login");
-  const [email, setEmail] = useState("");
+  const [loginDraft, setLoginDraft, clearLoginDraft] = useSessionDraft("auth:login", emptyLoginDraft);
+  const { mode, email } = loginDraft;
+  const updateLoginDraft = (patch: Partial<LoginDraft>) => setLoginDraft((current) => ({ ...current, ...patch }));
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,9 +44,11 @@ export function LoginPage() {
     try {
       if (mode === "recovery") {
         await sendPasswordReset(email, `${window.location.origin}/reset-password`);
+        clearLoginDraft();
         setMessage("If an account exists for that email, a password reset link has been sent.");
       } else {
         await signIn(email, password);
+        clearLoginDraft();
         navigate("/", { replace: true });
       }
     } catch (requestError) {
@@ -106,7 +113,7 @@ export function LoginPage() {
                 autoComplete="email"
                 placeholder="name@school.edu"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => updateLoginDraft({ email: event.target.value })}
                 required
               />
             </div>
@@ -119,7 +126,7 @@ export function LoginPage() {
                     className="text-button"
                     type="button"
                     onClick={() => {
-                      setMode("recovery");
+                      updateLoginDraft({ mode: "recovery" });
                       setError(null);
                       setMessage(null);
                     }}
@@ -164,7 +171,7 @@ export function LoginPage() {
               className="back-link"
               type="button"
               onClick={() => {
-                setMode("login");
+                updateLoginDraft({ mode: "login" });
                 setError(null);
                 setMessage(null);
               }}

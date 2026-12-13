@@ -12,6 +12,7 @@ import {
 import { Link } from "react-router-dom";
 import { useAuth, type UserRole } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type ExamStatus = "draft" | "open" | "closed" | "completed" | "archived";
 type AcademicYear = { id: string; name: string; is_active: boolean };
@@ -29,6 +30,29 @@ type Examination = {
   ends_on: string | null;
   status: ExamStatus;
   created_at: string;
+};
+type ExaminationCreateDraft = {
+  open: boolean;
+  name: string;
+  yearId: string;
+  termId: string;
+  classId: string;
+  subjectId: string;
+  startsOn: string;
+  endsOn: string;
+};
+type ExaminationFiltersDraft = {
+  yearId: string;
+  termId: string;
+  classId: string;
+  subjectId: string;
+  status: ExamStatus | "";
+};
+const emptyExaminationDraft: ExaminationCreateDraft = {
+  open: false, name: "", yearId: "", termId: "", classId: "", subjectId: "", startsOn: "", endsOn: "",
+};
+const emptyExaminationFiltersDraft: ExaminationFiltersDraft = {
+  yearId: "", termId: "", classId: "", subjectId: "", status: "",
 };
 
 function termTitle(value: SchoolTerm["number"]) {
@@ -56,19 +80,12 @@ export function ExaminationsPage() {
   const [busyExam, setBusyExam] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [filterYear, setFilterYear] = useState("");
-  const [filterTerm, setFilterTerm] = useState("");
-  const [filterClass, setFilterClass] = useState("");
-  const [filterSubject, setFilterSubject] = useState("");
-  const [filterStatus, setFilterStatus] = useState<ExamStatus | "">("");
-  const [name, setName] = useState("");
-  const [yearId, setYearId] = useState("");
-  const [termId, setTermId] = useState("");
-  const [classId, setClassId] = useState("");
-  const [subjectId, setSubjectId] = useState("");
-  const [startsOn, setStartsOn] = useState("");
-  const [endsOn, setEndsOn] = useState("");
+  const [createDraft, setCreateDraft, clearCreateDraft] = useSessionDraft("examinations:create", emptyExaminationDraft);
+  const { open: showCreate, name, yearId, termId, classId, subjectId, startsOn, endsOn } = createDraft;
+  const updateCreateDraft = (patch: Partial<ExaminationCreateDraft>) => setCreateDraft((current) => ({ ...current, ...patch }));
+  const [filters, setFilters] = useSessionDraft("examinations:filters", emptyExaminationFiltersDraft);
+  const { yearId: filterYear, termId: filterTerm, classId: filterClass, subjectId: filterSubject, status: filterStatus } = filters;
+  const updateFilters = (patch: Partial<ExaminationFiltersDraft>) => setFilters((current) => ({ ...current, ...patch }));
   const isAdmin = profile?.role === "admin";
   const isTeacher = profile?.role === "teacher";
 
@@ -134,14 +151,16 @@ export function ExaminationsPage() {
 
   function startCreate() {
     setError(null);
-    setName("");
-    setYearId(activeYear?.id ?? "");
-    setTermId(openTerm?.id ?? "");
-    setClassId("");
-    setSubjectId("");
-    setStartsOn("");
-    setEndsOn("");
-    setShowCreate(true);
+    setCreateDraft({
+      ...emptyExaminationDraft,
+      open: true,
+      yearId: activeYear?.id ?? "",
+      termId: openTerm?.id ?? "",
+    });
+  }
+
+  function closeCreate() {
+    clearCreateDraft();
   }
 
   async function createExamination(event: FormEvent<HTMLFormElement>) {
@@ -173,7 +192,7 @@ export function ExaminationsPage() {
         : insertError.message);
       return;
     }
-    setShowCreate(false);
+    clearCreateDraft();
     setToast(`Created ${examinationRows.length} draft examination${examinationRows.length === 1 ? "" : "s"} across ${selectedClasses.length} class${selectedClasses.length === 1 ? "" : "es"} and ${selectedSubjects.length} subject${selectedSubjects.length === 1 ? "" : "s"}.`);
     await loadExaminations();
   }
@@ -245,31 +264,31 @@ export function ExaminationsPage() {
           <div className="student-filters exam-filters">
             <label className="select-filter">
               <CalendarDays size={14} />
-              <select aria-label="Filter by academic year" value={filterYear} onChange={(event) => { setFilterYear(event.target.value); setFilterTerm(""); }}>
+              <select aria-label="Filter by academic year" value={filterYear} onChange={(event) => updateFilters({ yearId: event.target.value, termId: "" })}>
                 <option value="">All academic years</option>
                 {years.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_active ? " · Active" : ""}</option>)}
               </select>
             </label>
             <label className="select-filter">
-              <select aria-label="Filter by term" value={filterTerm} onChange={(event) => setFilterTerm(event.target.value)}>
+              <select aria-label="Filter by term" value={filterTerm} onChange={(event) => updateFilters({ termId: event.target.value })}>
                 <option value="">All terms</option>
                 {filteredTerms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}
               </select>
             </label>
             <label className="select-filter">
-              <select aria-label="Filter by class" value={filterClass} onChange={(event) => setFilterClass(event.target.value)}>
+              <select aria-label="Filter by class" value={filterClass} onChange={(event) => updateFilters({ classId: event.target.value })}>
                 <option value="">All assigned classes</option>
                 {selectableClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}
               </select>
             </label>
             <label className="select-filter">
-              <select aria-label="Filter by subject" value={filterSubject} onChange={(event) => setFilterSubject(event.target.value)}>
+              <select aria-label="Filter by subject" value={filterSubject} onChange={(event) => updateFilters({ subjectId: event.target.value })}>
                 <option value="">All assigned subjects</option>
                 {selectableSubjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
               </select>
             </label>
             <label className="select-filter">
-              <select aria-label="Filter by examination status" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as ExamStatus | "")}>
+              <select aria-label="Filter by examination status" value={filterStatus} onChange={(event) => updateFilters({ status: event.target.value as ExamStatus | "" })}>
                 <option value="">All statuses</option>
                 <option value="draft">Draft</option>
                 <option value="open">Open</option>
@@ -329,33 +348,33 @@ export function ExaminationsPage() {
       </div>
 
       {showCreate && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setShowCreate(false); }}>
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) closeCreate(); }}>
           <section className="student-modal academic-modal" role="dialog" aria-modal="true" aria-labelledby="create-exam-title">
             <header className="modal-header">
               <div><p className="eyebrow">ASSESSMENT SETUP</p><h2 id="create-exam-title">Create examination</h2><p>New examinations start as drafts and must be opened before marks can be entered.</p></div>
-              <button className="modal-close" aria-label="Close dialog" disabled={saving} onClick={() => setShowCreate(false)}><X size={19} /></button>
+              <button className="modal-close" aria-label="Close dialog" disabled={saving} onClick={closeCreate}><X size={19} /></button>
             </header>
             <form className="student-form" onSubmit={(event) => void createExamination(event)}>
-              <label className="form-field"><span>Examination name <b>*</b></span><input autoFocus required maxLength={120} placeholder="e.g. First Term Examination" value={name} onChange={(event) => setName(event.target.value)} /></label>
+              <label className="form-field"><span>Examination name <b>*</b></span><input autoFocus required maxLength={120} placeholder="e.g. First Term Examination" value={name} onChange={(event) => updateCreateDraft({ name: event.target.value })} /></label>
               <div className="form-grid">
-                <label className="form-field"><span>Academic year <b>*</b></span><select required value={yearId} onChange={(event) => { setYearId(event.target.value); setTermId(""); }}><option value="">Select year</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-                <label className="form-field"><span>Term <b>*</b></span><select required value={termId} onChange={(event) => setTermId(event.target.value)}><option value="">Select term</option>{eligibleTerms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}{term.is_open ? " · Open" : ""}</option>)}</select></label>
+                <label className="form-field"><span>Academic year <b>*</b></span><select required value={yearId} onChange={(event) => updateCreateDraft({ yearId: event.target.value, termId: "" })}><option value="">Select year</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+                <label className="form-field"><span>Term <b>*</b></span><select required value={termId} onChange={(event) => updateCreateDraft({ termId: event.target.value })}><option value="">Select term</option>{eligibleTerms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}{term.is_open ? " · Open" : ""}</option>)}</select></label>
               </div>
               <div className="form-grid">
-                <label className="form-field"><span>Class <small>(optional)</small></span><select value={classId} onChange={(event) => setClassId(event.target.value)}><option value="">All active classes ({activeClasses.length})</option>{activeClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name} only</option>)}</select></label>
-                <label className="form-field"><span>Subject <small>(optional)</small></span><select value={subjectId} onChange={(event) => setSubjectId(event.target.value)}><option value="">All active subjects ({activeSubjects.length})</option>{activeSubjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name} only</option>)}</select></label>
+                <label className="form-field"><span>Class <small>(optional)</small></span><select value={classId} onChange={(event) => updateCreateDraft({ classId: event.target.value })}><option value="">All active classes ({activeClasses.length})</option>{activeClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name} only</option>)}</select></label>
+                <label className="form-field"><span>Subject <small>(optional)</small></span><select value={subjectId} onChange={(event) => updateCreateDraft({ subjectId: event.target.value })}><option value="">All active subjects ({activeSubjects.length})</option>{activeSubjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name} only</option>)}</select></label>
               </div>
               <p className="exam-scope-note">Leave both as “All” to create this exam for every active class and subject. The academic year, term, and dates apply to all created records.</p>
               {selectedClasses.length > 0 && selectedSubjects.length > 0 && (
                 <p className="exam-scope-count">This will create {selectedClasses.length * selectedSubjects.length} draft examination{selectedClasses.length * selectedSubjects.length === 1 ? "" : "s"}.</p>
               )}
               <div className="form-grid">
-                <label className="form-field"><span>Start date</span><input type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} /></label>
-                <label className="form-field"><span>End date</span><input type="date" min={startsOn || undefined} value={endsOn} onChange={(event) => setEndsOn(event.target.value)} /></label>
+                <label className="form-field"><span>Start date</span><input type="date" value={startsOn} onChange={(event) => updateCreateDraft({ startsOn: event.target.value })} /></label>
+                <label className="form-field"><span>End date</span><input type="date" min={startsOn || undefined} value={endsOn} onChange={(event) => updateCreateDraft({ endsOn: event.target.value })} /></label>
               </div>
               {error && <div className="form-alert form-alert-error" role="alert">{error}</div>}
               <footer className="modal-actions">
-                <button className="button button-outline" type="button" disabled={saving} onClick={() => setShowCreate(false)}>Cancel</button>
+                <button className="button button-outline" type="button" disabled={saving} onClick={closeCreate}>Cancel</button>
                 <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Creating…" : <><Plus size={15} /> Create draft</>}</button>
               </footer>
             </form>

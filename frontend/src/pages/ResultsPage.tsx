@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { buildClassSubjectTotals, type ClassSubjectScore, type ClassSubjectTotal } from "../lib/reporting";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type ResultStatus = "draft" | "submitted" | "returned" | "approved" | "locked";
 type Result = {
@@ -34,6 +35,17 @@ type AcademicYear = { id: string; name: string };
 type SchoolTerm = { id: string; number: string; academic_year_id?: string };
 type GradeScale = { id: string; grade: string; min_mark: number; max_mark: number; remark: string; is_active: boolean };
 type ResultView = Result & { student?: Student; exam?: Examination };
+type ResultsFilterDraft = {
+  status: ResultStatus | "";
+  classId: string;
+  subjectId: string;
+  yearId: string;
+  termId: string;
+  studentSearch: string;
+};
+const emptyResultsFilterDraft: ResultsFilterDraft = {
+  status: "", classId: "", subjectId: "", yearId: "", termId: "", studentSearch: "",
+};
 
 function termTitle(value: string) {
   return `${value.charAt(0).toUpperCase()}${value.slice(1)} Term`;
@@ -76,12 +88,9 @@ export function ResultsPage() {
   const [schoolName, setSchoolName] = useState("BAREKUMA D/A JHS");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filterStatus, setFilterStatus] = useState<ResultStatus | "">("");
-  const [filterClass, setFilterClass] = useState("");
-  const [filterSubject, setFilterSubject] = useState("");
-  const [filterYear, setFilterYear] = useState("");
-  const [filterTerm, setFilterTerm] = useState("");
-  const [studentSearch, setStudentSearch] = useState("");
+  const [filters, setFilters] = useSessionDraft("results:filters", emptyResultsFilterDraft);
+  const { status: filterStatus, classId: filterClass, subjectId: filterSubject, yearId: filterYear, termId: filterTerm, studentSearch } = filters;
+  const updateFilters = (patch: Partial<ResultsFilterDraft>) => setFilters((current) => ({ ...current, ...patch }));
   const isTeacher = profile?.role === "teacher";
 
   const loadResults = useCallback(async () => {
@@ -359,13 +368,13 @@ export function ResultsPage() {
         <div className="students-toolbar">
           <div className="students-toolbar-title"><div><p className="eyebrow">RESULT REGISTER</p><h2>SBA cumulative results</h2></div><span className="record-count">{filteredResults.length} shown</span></div>
           <div className="results-toolbar-actions">
-            <label className="student-search"><Search size={15} /><input type="search" value={studentSearch} placeholder="Search student" aria-label="Search results by student" onChange={(event) => setStudentSearch(event.target.value)} /></label>
+            <label className="student-search"><Search size={15} /><input type="search" value={studentSearch} placeholder="Search student" aria-label="Search results by student" onChange={(event) => updateFilters({ studentSearch: event.target.value })} /></label>
             <div className="student-filters exam-filters">
-              <label className="select-filter"><select aria-label="Filter by academic year" value={filterYear} onChange={(event) => { setFilterYear(event.target.value); setFilterTerm(""); }}><option value="">All academic years</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-              <label className="select-filter"><select aria-label="Filter by term" value={filterTerm} onChange={(event) => setFilterTerm(event.target.value)}><option value="">All terms</option>{terms.filter((term) => !filterYear || !term.academic_year_id || term.academic_year_id === filterYear).map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}</select></label>
-              <label className="select-filter"><select aria-label="Filter by class" value={filterClass} onChange={(event) => setFilterClass(event.target.value)}><option value="">All classes</option>{classes.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}</select></label>
-              <label className="select-filter"><select aria-label="Filter by subject" value={filterSubject} onChange={(event) => setFilterSubject(event.target.value)}><option value="">All subjects</option>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
-              <label className="select-filter"><select aria-label="Filter results by status" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as ResultStatus | "")}><option value="">All statuses</option><option value="returned">Returned</option><option value="approved">Published</option><option value="draft">Draft</option><option value="locked">Locked</option></select></label>
+              <label className="select-filter"><select aria-label="Filter by academic year" value={filterYear} onChange={(event) => updateFilters({ yearId: event.target.value, termId: "" })}><option value="">All academic years</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+              <label className="select-filter"><select aria-label="Filter by term" value={filterTerm} onChange={(event) => updateFilters({ termId: event.target.value })}><option value="">All terms</option>{terms.filter((term) => !filterYear || !term.academic_year_id || term.academic_year_id === filterYear).map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}</select></label>
+              <label className="select-filter"><select aria-label="Filter by class" value={filterClass} onChange={(event) => updateFilters({ classId: event.target.value })}><option value="">All classes</option>{classes.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}</select></label>
+              <label className="select-filter"><select aria-label="Filter by subject" value={filterSubject} onChange={(event) => updateFilters({ subjectId: event.target.value })}><option value="">All subjects</option>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
+              <label className="select-filter"><select aria-label="Filter results by status" value={filterStatus} onChange={(event) => updateFilters({ status: event.target.value as ResultStatus | "" })}><option value="">All statuses</option><option value="returned">Returned</option><option value="approved">Published</option><option value="draft">Draft</option><option value="locked">Locked</option></select></label>
             </div>
             <div className="results-export-actions"><button className="button button-outline" disabled={loading || !filteredResults.length} onClick={() => window.print()}><Printer size={14} /> Print</button><button className="button button-outline" disabled={loading || !filteredResults.length} onClick={() => void exportResults()}><ArrowDownToLine size={14} /> Excel</button></div>
           </div>

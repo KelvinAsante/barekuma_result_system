@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { BookOpen, Check, GraduationCap, Plus, RefreshCw, UsersRound, X } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type Teacher = { id: string; email: string; full_name: string; is_active: boolean };
 type TeacherDetails = { profile_id: string; staff_id: string; gender: "female" | "male" | "other" | null; phone: string | null };
 type Assignment = { id: string; teacher_id: string; class_id: string; subject_id: string };
 type SchoolClass = { id: string; name: string };
 type Subject = { id: string; name: string };
+type TeacherSetupDraft = { teacher: Teacher | null; phone: string; gender: "" | "female" | "male" };
+const emptyTeacherSetupDraft: TeacherSetupDraft = { teacher: null, phone: "", gender: "" };
 
 export function TeachersPage() {
   const { profile } = useAuth();
@@ -20,10 +23,10 @@ export function TeachersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [setupTeacher, setSetupTeacher] = useState<Teacher | null>(null);
+  const [setupDraft, setSetupDraft, clearSetupDraft] = useSessionDraft("teachers:add-details", emptyTeacherSetupDraft);
+  const { teacher: setupTeacher, phone, gender } = setupDraft;
+  const updateSetupDraft = (patch: Partial<TeacherSetupDraft>) => setSetupDraft((current) => ({ ...current, ...patch }));
   const [approvingTeacherId, setApprovingTeacherId] = useState<string | null>(null);
-  const [phone, setPhone] = useState("");
-  const [gender, setGender] = useState<"" | "female" | "male">("");
   const [saving, setSaving] = useState(false);
   const canManage = profile?.role === "admin";
   const canView = canManage || profile?.role === "headteacher";
@@ -88,9 +91,11 @@ export function TeachersPage() {
 
   function beginSetup(teacher: Teacher) {
     setError(null);
-    setPhone("");
-    setGender("");
-    setSetupTeacher(teacher);
+    setSetupDraft({ teacher, phone: "", gender: "" });
+  }
+
+  function closeSetup() {
+    clearSetupDraft();
   }
 
   async function saveTeacherDetails(event: FormEvent<HTMLFormElement>) {
@@ -107,7 +112,7 @@ export function TeachersPage() {
       if (saveError || !savedDetails) {
         throw new Error(saveError?.message ?? "Could not read the generated staff ID.");
       }
-      setSetupTeacher(null);
+      clearSetupDraft();
       setToast(`Staff ID ${savedDetails.staff_id} generated for ${setupTeacher.full_name || setupTeacher.email}.`);
       await loadTeachers();
     } catch (saveError) {
@@ -218,16 +223,16 @@ export function TeachersPage() {
       </div>
 
       {setupTeacher && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSetupTeacher(null); }}>
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) closeSetup(); }}>
           <section className="student-modal teacher-modal" role="dialog" aria-modal="true" aria-labelledby="teacher-details-title">
-            <header className="modal-header"><div><p className="eyebrow">STAFF DIRECTORY</p><h2 id="teacher-details-title">Add teacher details</h2><p>{setupTeacher.full_name || setupTeacher.email}</p></div><button className="modal-close" aria-label="Close dialog" disabled={saving} onClick={() => setSetupTeacher(null)}><X size={19} /></button></header>
+            <header className="modal-header"><div><p className="eyebrow">STAFF DIRECTORY</p><h2 id="teacher-details-title">Add teacher details</h2><p>{setupTeacher.full_name || setupTeacher.email}</p></div><button className="modal-close" aria-label="Close dialog" disabled={saving} onClick={closeSetup}><X size={19} /></button></header>
             <form className="student-form" onSubmit={(event) => void saveTeacherDetails(event)}>
               <div className="form-grid">
-                <label className="form-field"><span>Gender <b>*</b></span><select autoFocus required value={gender} onChange={(event) => setGender(event.target.value as typeof gender)}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>
-                <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+                <label className="form-field"><span>Gender <b>*</b></span><select autoFocus required value={gender} onChange={(event) => updateSetupDraft({ gender: event.target.value as typeof gender })}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>
+                <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => updateSetupDraft({ phone: event.target.value })} /></label>
               </div>
               {error && <div className="form-alert form-alert-error" role="alert">{error}</div>}
-              <footer className="modal-actions"><button className="button button-outline" type="button" disabled={saving} onClick={() => setSetupTeacher(null)}>Cancel</button><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save staff details"}</button></footer>
+              <footer className="modal-actions"><button className="button button-outline" type="button" disabled={saving} onClick={closeSetup}>Cancel</button><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save staff details"}</button></footer>
             </form>
           </section>
         </div>

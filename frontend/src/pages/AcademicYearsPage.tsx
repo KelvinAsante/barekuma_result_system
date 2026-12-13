@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
+import { useSessionDraft } from "../lib/useSessionDraft";
 
 type AcademicYear = {
   id: string;
@@ -26,6 +27,8 @@ type SchoolTerm = {
   ends_on: string | null;
   is_open: boolean;
 };
+type AcademicYearDraft = { open: boolean; name: string; startsOn: string; endsOn: string; setActive: boolean };
+const emptyYearDraft: AcademicYearDraft = { open: false, name: "", startsOn: "", endsOn: "", setActive: false };
 
 function termTitle(number: SchoolTerm["number"]) {
   return `${number.charAt(0).toUpperCase()}${number.slice(1)} Term`;
@@ -44,11 +47,9 @@ export function AcademicYearsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [yearName, setYearName] = useState("");
-  const [startsOn, setStartsOn] = useState("");
-  const [endsOn, setEndsOn] = useState("");
-  const [setActive, setSetActive] = useState(true);
+  const [createDraft, setCreateDraft, clearCreateDraft] = useSessionDraft("academic-years:create", emptyYearDraft);
+  const { open: showCreate, name: yearName, startsOn, endsOn, setActive } = createDraft;
+  const updateCreateDraft = (patch: Partial<AcademicYearDraft>) => setCreateDraft((current) => ({ ...current, ...patch }));
   const isAdmin = profile?.role === "admin";
 
   const loadYears = useCallback(async () => {
@@ -101,11 +102,11 @@ export function AcademicYearsPage() {
 
   function startCreate() {
     setError(null);
-    setYearName("");
-    setStartsOn("");
-    setEndsOn("");
-    setSetActive(years.length === 0);
-    setShowCreate(true);
+    setCreateDraft({ ...emptyYearDraft, open: true, setActive: years.length === 0 });
+  }
+
+  function closeCreate() {
+    clearCreateDraft();
   }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -127,7 +128,7 @@ export function AcademicYearsPage() {
           : requestError.message);
         return;
       }
-      setShowCreate(false);
+      clearCreateDraft();
       setToast(`Academic year ${yearName.trim()} created with all three terms.`);
       await loadYears();
     } catch (requestError) {
@@ -293,7 +294,7 @@ export function AcademicYearsPage() {
       </div>
 
       {showCreate && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && busyId !== "create") setShowCreate(false); }}>
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && busyId !== "create") closeCreate(); }}>
           <section className="student-modal academic-modal" role="dialog" aria-modal="true" aria-labelledby="create-year-title">
             <header className="modal-header">
               <div>
@@ -301,19 +302,19 @@ export function AcademicYearsPage() {
                 <h2 id="create-year-title">Create academic year</h2>
                 <p>Three terms are created automatically. You can set their dates later.</p>
               </div>
-              <button className="modal-close" aria-label="Close dialog" disabled={busyId === "create"} onClick={() => setShowCreate(false)}><X size={19} /></button>
+              <button className="modal-close" aria-label="Close dialog" disabled={busyId === "create"} onClick={closeCreate}><X size={19} /></button>
             </header>
             <form className="student-form" onSubmit={(event) => void handleCreate(event)}>
               <label className="form-field">
                 <span>Academic year name <b>*</b></span>
-                <input autoFocus required maxLength={20} placeholder="e.g. 2026/2027" value={yearName} onChange={(event) => setYearName(event.target.value)} />
+                <input autoFocus required maxLength={20} placeholder="e.g. 2026/2027" value={yearName} onChange={(event) => updateCreateDraft({ name: event.target.value })} />
               </label>
               <div className="form-grid">
-                <label className="form-field"><span>Start date</span><input type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} /></label>
-                <label className="form-field"><span>End date</span><input type="date" min={startsOn || undefined} value={endsOn} onChange={(event) => setEndsOn(event.target.value)} /></label>
+                <label className="form-field"><span>Start date</span><input type="date" value={startsOn} onChange={(event) => updateCreateDraft({ startsOn: event.target.value })} /></label>
+                <label className="form-field"><span>End date</span><input type="date" min={startsOn || undefined} value={endsOn} onChange={(event) => updateCreateDraft({ endsOn: event.target.value })} /></label>
               </div>
               <label className="active-year-checkbox">
-                <input type="checkbox" checked={setActive} onChange={(event) => setSetActive(event.target.checked)} />
+                <input type="checkbox" checked={setActive} onChange={(event) => updateCreateDraft({ setActive: event.target.checked })} />
                 <span><strong>Set as active academic year</strong><small>Only one academic year can be active at a time.</small></span>
               </label>
               <div className="academic-created-terms">
@@ -323,7 +324,7 @@ export function AcademicYearsPage() {
               </div>
               {error && <div className="form-alert form-alert-error" role="alert">{error}</div>}
               <footer className="modal-actions">
-                <button className="button button-outline" type="button" disabled={busyId === "create"} onClick={() => setShowCreate(false)}>Cancel</button>
+                <button className="button button-outline" type="button" disabled={busyId === "create"} onClick={closeCreate}>Cancel</button>
                 <button className="button button-primary" type="submit" disabled={busyId === "create"}>{busyId === "create" ? "Creating…" : <><Plus size={15} /> Create year</>}</button>
               </footer>
             </form>
