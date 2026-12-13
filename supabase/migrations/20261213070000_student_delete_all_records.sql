@@ -70,3 +70,5 @@ $$;
 
 revoke all on function public.delete_student(uuid) from public, anon, authenticated;
 grant execute on function public.delete_student(uuid) to authenticated;
+
+notify pgrst, 'reload schema';

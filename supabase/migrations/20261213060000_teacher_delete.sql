@@ -107,3 +107,5 @@ $$;
 
 revoke all on function public.delete_teacher_records(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.delete_teacher_records(uuid, uuid) to service_role;
+
+notify pgrst, 'reload schema';
