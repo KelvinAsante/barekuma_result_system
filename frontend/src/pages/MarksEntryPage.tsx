@@ -45,7 +45,7 @@ type DraftRow = {
   class_test: number | null;
   project: number | null;
   examination_mark: number | null;
-  status: "draft";
+  status: "draft" | "returned" | "approved";
 };
 type MarkField = keyof Marks;
 const continuousAssessmentFields: { key: MarkField; label: string; max: number }[] = [
@@ -93,6 +93,7 @@ function numericValue(value: string) {
 function resultStatusLabel(value: ResultStatus | undefined) {
   if (!value) return "Not started";
   if (value === "returned") return "Returned for correction";
+  if (value === "approved") return "Published";
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
@@ -228,7 +229,7 @@ export function MarksEntryPage() {
   const resultMap = useMemo(() => new Map(results.map((result) => [result.student_id, result])), [results]);
   const editable = profile?.role === "teacher" && exam?.status === "open" && exam.year_is_active === true && exam.term_is_open === true;
   const editableStudents = useMemo(
-    () => students.filter((student) => !["submitted", "approved", "locked"].includes(resultMap.get(student.id)?.status ?? "")),
+    () => students.filter((student) => resultMap.get(student.id)?.status !== "locked"),
     [students, resultMap],
   );
   const enteredCount = students.filter((student) => {
@@ -239,8 +240,10 @@ export function MarksEntryPage() {
     const value = numericValue((marks[student.id] ?? emptyMarks)[key]);
     return value === null || (Number.isFinite(value) && value >= 0 && value <= max);
   }));
-  const canSubmit = students.length > 0 && editableStudents.length > 0 && enteredCount === students.length
-    && marksValid;
+  const hasUnpublishedResults = editableStudents.some((student) =>
+    !["approved", "locked"].includes(resultMap.get(student.id)?.status ?? ""),
+  );
+  const canSubmit = students.length > 0 && hasUnpublishedResults && enteredCount === students.length && marksValid;
   const visibleStudents = useMemo(() => {
     const term = studentSearch.trim().toLocaleLowerCase();
     return term ? students.filter((student) =>
@@ -296,9 +299,39 @@ export function MarksEntryPage() {
         student_id: studentId,
         teacher_id: session!.user.id,
         ...parsed,
-        status: "draft" as const,
+        status: resultMap.get(studentId)?.status === "approved"
+          ? "approved" as const
+          : resultMap.get(studentId)?.status === "returned" ? "returned" as const : "draft" as const,
       };
     });
+  }
+
+  async function persistResultRows(rows: DraftRow[]) {
+    const newRows: DraftRow[] = [];
+    for (const row of rows) {
+      if (!resultMap.has(row.student_id)) {
+        newRows.push(row);
+        continue;
+      }
+
+      const { examination_id, student_id, teacher_id, ...updates } = row;
+      const { data, error: updateError } = await supabase
+        .from("examination_results")
+        .update(updates)
+        .eq("examination_id", examination_id)
+        .eq("student_id", student_id)
+        .select("id")
+        .maybeSingle();
+      if (updateError) throw new Error(updateError.message);
+      if (!data) {
+        throw new Error("No result row was updated. Confirm the examination and term are open and you are assigned to this class and subject.");
+      }
+    }
+
+    if (newRows.length) {
+      const { error: insertError } = await supabase.from("examination_results").insert(newRows);
+      if (insertError) throw new Error(insertError.message);
+    }
   }
 
   async function saveDrafts(rows = prepareRows()) {
@@ -315,12 +348,13 @@ export function MarksEntryPage() {
       resultMap.has(row.student_id) || markFields.some(({ key }) => row[key] !== null),
     );
     if (!rowsToSave.length) {
-      setToast("There are no draft marks to save.");
+      setToast("There are no unsaved marks.");
       return true;
     }
-    const { error: saveError } = await supabase.from("examination_results").upsert(rowsToSave, { onConflict: "examination_id,student_id" });
-    if (saveError) {
-      setError(saveError.message);
+    try {
+      await persistResultRows(rowsToSave);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save examination marks.");
       return false;
     }
     return true;
@@ -356,10 +390,7 @@ export function MarksEntryPage() {
       autoSavePromise.current = (async () => {
         let savedSuccessfully = false;
         try {
-          const { error: saveError } = await supabase
-            .from("examination_results")
-            .upsert(rowsToSave, { onConflict: "examination_id,student_id" });
-          if (saveError) throw new Error(saveError.message);
+          await persistResultRows(rowsToSave);
           const { data: savedResults, error: savedResultsError } = await supabase
             .from("examination_results")
             .select("id, student_id, individual_test, group_work, class_test, project, examination_mark, scaled_sba, scaled_examination, overall_total, position, status, review_comment")
@@ -393,7 +424,7 @@ export function MarksEntryPage() {
       if (await saveDrafts()) {
         dirtyStudentIds.current.clear();
         setAutoSaveStatus("saved");
-        setToast("Draft marks saved.");
+        setToast("Marks saved.");
         await loadPage();
       }
     } catch (saveError) {
@@ -405,7 +436,7 @@ export function MarksEntryPage() {
 
   async function handleSubmit() {
     if (!editable || !exam || !canSubmit) return;
-    if (!window.confirm("Submit all complete marks for headteacher review? Submitted marks will be locked for editing.")) return;
+    if (!window.confirm("Submit and publish all complete marks? You can correct published marks while this examination and term remain open.")) return;
     setError(null);
     setBusy("submit");
     try {
@@ -415,7 +446,7 @@ export function MarksEntryPage() {
       setAutoSaveStatus("saved");
       const { data, error: submitError } = await supabase.rpc("submit_exam_results", { p_examination_id: exam.id });
       if (submitError) throw new Error(submitError.message);
-      setToast(`${data ?? editableStudents.length} student result(s) submitted for review.`);
+      setToast(`${data ?? editableStudents.length} student result(s) published.`);
       await loadPage();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Could not submit results.");
@@ -560,7 +591,7 @@ export function MarksEntryPage() {
             values[key] = String(parsed);
           }
         });
-        if (result && ["submitted", "approved", "locked"].includes(result.status)
+        if (result?.status === "locked"
           && !isSameMarks(currentMarks[student.id], values)) {
           validationErrors.push(`Row ${rowNumber}: marks for ${student.student_id} are locked and cannot be changed.`);
           continue;
@@ -580,19 +611,19 @@ export function MarksEntryPage() {
       dirtyStudentIds.current.clear();
       setAutoSaveStatus("saved");
       const rowsToImport: DraftRow[] = importRows
-        .filter(({ studentId }) => !["submitted", "approved", "locked"].includes(resultMap.get(studentId)?.status ?? ""))
+        .filter(({ studentId }) => resultMap.get(studentId)?.status !== "locked")
         .filter(({ studentId, values }) => resultMap.has(studentId) || markFields.some(({ key }) => numericValue(values[key]) !== null))
         .map(({ studentId, values }) => ({
           examination_id: exam.id,
           student_id: studentId,
           teacher_id: session.user.id,
           ...Object.fromEntries(markFields.map(({ key }) => [key, numericValue(values[key])])) as Record<MarkField, number | null>,
-          status: "draft",
+          status: resultMap.get(studentId)?.status === "approved"
+            ? "approved"
+            : resultMap.get(studentId)?.status === "returned" ? "returned" : "draft",
         }));
       if (rowsToImport.length) {
-        const { error: importError } = await supabase.from("examination_results")
-          .upsert(rowsToImport, { onConflict: "examination_id,student_id" });
-        if (importError) throw new Error(importError.message);
+        await persistResultRows(rowsToImport);
       }
       const { error: refreshError, data: refreshedResults } = await supabase
         .from("examination_results")
@@ -642,12 +673,10 @@ export function MarksEntryPage() {
 
       {toast && <div className="student-toast" role="status"><Check size={16} />{toast}</div>}
       {error && <div className="students-error catalog-error" role="alert"><div><strong>Marks need attention</strong><p>{error}</p></div><button className="button button-outline" onClick={retryOrReload}>{dirtyStudentIds.current.size ? "Retry save" : "Reload"}</button></div>}
-      {editable && <div className="exam-tip"><ClipboardCheck size={16} /><span>Each subject register includes every student enrolled in this class. Enter the four continuous-assessment marks (each out of 15) and the examination mark (out of 100). Leave absent or unmarked students blank until confirmed; all marks are required before submission.</span></div>}
-
       <div className="exam-summary marks-summary">
         <article className="student-summary-card"><span className="student-summary-icon"><ClipboardCheck size={18} /></span><div><span>Enrolled students</span><strong>{loading ? "—" : students.length}</strong></div></article>
         <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-gold"><Check size={18} /></span><div><span>Complete marks</span><strong>{loading ? "—" : `${enteredCount} / ${students.length}`}</strong></div></article>
-        <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-lilac"><Send size={17} /></span><div><span>Submitted for review</span><strong>{results.filter((result) => ["submitted", "approved"].includes(result.status)).length}</strong></div></article>
+        <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-lilac"><Send size={17} /></span><div><span>Published results</span><strong>{results.filter((result) => ["approved", "locked"].includes(result.status)).length}</strong></div></article>
       </div>
 
       {!loading && exam && !editable && <div className="exam-tip exam-tip-muted"><ClipboardCheck size={16} /><span>{exam.status !== "open" ? `This examination is ${exam.status}. Marks are read-only until an administrator opens it.` : !exam.year_is_active ? "This examination's academic year is not active. Marks are read-only until the year is activated." : "This examination's term is closed. Marks are read-only until the term is reopened."}</span></div>}
@@ -662,8 +691,8 @@ export function MarksEntryPage() {
               {editable && <>
                 <input ref={fileInputRef} className="marks-file-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => void handleImport(event)} />
                 <button className="button button-outline" disabled={busy !== null || loading} onClick={() => fileInputRef.current?.click()}><FileUp size={14} />{busy === "import" ? "Importing…" : "Import Excel"}</button>
-                <button className="button button-outline" disabled={busy !== null || loading || !marksValid} onClick={() => void handleSave()}><Save size={14} />{busy === "save" ? "Saving…" : "Save drafts"}</button>
-                <button className="button button-primary" disabled={busy !== null || loading || !canSubmit} onClick={() => void handleSubmit()}><Send size={14} />{busy === "submit" ? "Submitting…" : "Submit for review"}</button>
+                <button className="button button-outline" disabled={busy !== null || loading || !marksValid} onClick={() => void handleSave()}><Save size={14} />{busy === "save" ? "Saving…" : "Save marks"}</button>
+                <button className="button button-primary" disabled={busy !== null || loading || !canSubmit} onClick={() => void handleSubmit()}><Send size={14} />{busy === "submit" ? "Publishing…" : "Submit & publish"}</button>
               </>}
             </div>
             {editable && <span className={`marks-autosave marks-autosave-${autoSaveStatus}`} aria-live="polite">
@@ -685,7 +714,7 @@ export function MarksEntryPage() {
                   const values = marks[student.id] ?? emptyMarks;
                   const result = resultMap.get(student.id);
                   const calculation = calculatedByStudent.get(student.id)!;
-                  const rowEditable = editable && busy === null && !["submitted", "approved", "locked"].includes(result?.status ?? "");
+                  const rowEditable = editable && busy === null && result?.status !== "locked";
                   const invalid = (key: MarkField, max: number) => {
                     const value = numericValue(values[key]);
                     return value !== null && (!Number.isFinite(value) || value < 0 || value > max);
@@ -710,7 +739,7 @@ export function MarksEntryPage() {
           </table>
         </div>
         <p className="marks-scroll-hint">Swipe or scroll horizontally to see every column in the SBA record book.</p>
-        <div className="exam-table-footer"><span>SBA = rounded ((Individual + Group + Class test + Project) ÷ 60 × 50); examination converted = examination mark ÷ 2.</span>{editable && <span>{editableStudents.length} editable</span>}</div>
+        {editable && <div className="exam-table-footer"><span>{editableStudents.length} editable students</span></div>}
       </div>
       <div className="marks-print-signatures"><span>Class teacher signature: __________________________</span><span>Headteacher signature: __________________________</span></div>
     </section>

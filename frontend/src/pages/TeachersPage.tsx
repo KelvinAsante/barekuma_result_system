@@ -22,9 +22,8 @@ export function TeachersPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [setupTeacher, setSetupTeacher] = useState<Teacher | null>(null);
   const [approvingTeacherId, setApprovingTeacherId] = useState<string | null>(null);
-  const [staffId, setStaffId] = useState("");
   const [phone, setPhone] = useState("");
-  const [gender, setGender] = useState<"" | "female" | "male" | "other">("");
+  const [gender, setGender] = useState<"" | "female" | "male">("");
   const [saving, setSaving] = useState(false);
   const canManage = profile?.role === "admin";
   const canView = canManage || profile?.role === "headteacher";
@@ -89,7 +88,6 @@ export function TeachersPage() {
 
   function beginSetup(teacher: Teacher) {
     setError(null);
-    setStaffId("");
     setPhone("");
     setGender("");
     setSetupTeacher(teacher);
@@ -101,17 +99,16 @@ export function TeachersPage() {
     setSaving(true);
     setError(null);
     try {
-      const { error: saveError } = await supabase.from("teacher_details").insert({
+      const { data: savedDetails, error: saveError } = await supabase.from("teacher_details").insert({
         profile_id: setupTeacher.id,
-        staff_id: staffId.trim(),
-        gender: gender || null,
+        gender,
         phone: phone.trim() || null,
-      });
-      if (saveError) {
-        throw new Error(saveError.code === "23505" ? "That staff ID is already in use." : saveError.message);
+      }).select("staff_id").single();
+      if (saveError || !savedDetails) {
+        throw new Error(saveError?.message ?? "Could not read the generated staff ID.");
       }
       setSetupTeacher(null);
-      setToast(`Staff details saved for ${setupTeacher.full_name || setupTeacher.email}.`);
+      setToast(`Staff ID ${savedDetails.staff_id} generated for ${setupTeacher.full_name || setupTeacher.email}.`);
       await loadTeachers();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save teacher details.");
@@ -225,9 +222,8 @@ export function TeachersPage() {
           <section className="student-modal teacher-modal" role="dialog" aria-modal="true" aria-labelledby="teacher-details-title">
             <header className="modal-header"><div><p className="eyebrow">STAFF DIRECTORY</p><h2 id="teacher-details-title">Add teacher details</h2><p>{setupTeacher.full_name || setupTeacher.email}</p></div><button className="modal-close" aria-label="Close dialog" disabled={saving} onClick={() => setSetupTeacher(null)}><X size={19} /></button></header>
             <form className="student-form" onSubmit={(event) => void saveTeacherDetails(event)}>
-              <label className="form-field"><span>Staff ID <b>*</b></span><input autoFocus required maxLength={40} value={staffId} onChange={(event) => setStaffId(event.target.value)} /></label>
               <div className="form-grid">
-                <label className="form-field"><span>Gender</span><select value={gender} onChange={(event) => setGender(event.target.value as typeof gender)}><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
+                <label className="form-field"><span>Gender <b>*</b></span><select autoFocus required value={gender} onChange={(event) => setGender(event.target.value as typeof gender)}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>
                 <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
               </div>
               {error && <div className="form-alert form-alert-error" role="alert">{error}</div>}

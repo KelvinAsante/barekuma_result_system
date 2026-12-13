@@ -64,9 +64,6 @@ export function LoginPage() {
         <div className="login-welcome">
           <span className="eyebrow">SCHOOL PORTAL</span>
           <h1>Learning, progress, all in one place.</h1>
-          <p>
-            A simple workspace for managing assessments, reviewing results, and supporting every learner.
-          </p>
           <div className="login-art" aria-hidden="true">
             <div className="art-sun" />
             <div className="art-card art-card-back" />

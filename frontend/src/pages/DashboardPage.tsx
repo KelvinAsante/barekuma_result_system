@@ -60,7 +60,7 @@ async function loadAdminDashboard(role: "admin" | "headteacher"): Promise<Dashbo
     classCount,
     subjectCount,
     openExamCount,
-    submittedCount,
+    publishedCount,
     classResponse,
     enrollmentResponse,
     yearResponse,
@@ -70,13 +70,13 @@ async function loadAdminDashboard(role: "admin" | "headteacher"): Promise<Dashbo
     supabase.from("classes").select("id", { count: "exact", head: true }).eq("is_active", true),
     supabase.from("subjects").select("id", { count: "exact", head: true }).eq("is_active", true),
     supabase.from("examinations").select("id, academic_year_id").eq("status", "open"),
-    supabase.from("examination_results").select("id, examinations!inner(academic_year_id)").eq("status", "submitted"),
+    supabase.from("examination_results").select("id, examinations!inner(academic_year_id)").in("status", ["approved", "locked"]),
     supabase.from("classes").select("id, name").eq("is_active", true).order("display_order"),
     supabase.from("student_enrollments").select("class_id, academic_year_id").is("ended_on", null),
     supabase.from("academic_years").select("id, name").eq("is_active", true).maybeSingle(),
   ]);
   assertNoErrors([
-    studentCount, teacherCount, classCount, subjectCount, openExamCount, submittedCount,
+    studentCount, teacherCount, classCount, subjectCount, openExamCount, publishedCount,
     classResponse, enrollmentResponse, yearResponse,
   ]);
 
@@ -149,12 +149,12 @@ async function loadAdminDashboard(role: "admin" | "headteacher"): Promise<Dashbo
         tone: "green",
       },
       {
-        label: "Awaiting review",
-        value: (submittedCount.data ?? []).filter((item) => {
+        label: "Published results",
+        value: (publishedCount.data ?? []).filter((item) => {
           const yearId = relatedAcademicYearId(item.examinations);
           return !yearResponse.data || yearId === yearResponse.data.id;
         }).length,
-        note: "Submitted for approval",
+        note: "Available to school staff",
         icon: Clock3,
         tone: "gold",
       },
@@ -251,10 +251,9 @@ async function loadTeacherDashboard(userId: string): Promise<DashboardData> {
       { label: "Assigned classes", value: classesAssigned, note: "Classes assigned to you", icon: Layers3, tone: "green" },
       { label: "Assigned subjects", value: subjectsAssigned, note: "Subjects assigned to you", icon: BookOpen, tone: "lavender" },
       { label: "Open examinations", value: examinations.length, note: "Available for mark entry", icon: ClipboardCheck, tone: "gold" },
-      { label: "Draft marks", value: countStatus("draft"), note: "Saved, not submitted", icon: Clock3, tone: "blue" },
-      { label: "Awaiting review", value: countStatus("submitted"), note: "Submitted to headteacher", icon: ClipboardCheck, tone: "green" },
+      { label: "Draft marks", value: countStatus("draft"), note: "Saved, not published", icon: Clock3, tone: "blue" },
       { label: "Returned", value: countStatus("returned"), note: "Needs your attention", icon: Clock3, tone: "gold" },
-      { label: "Approved", value: countStatus("approved"), note: "Reviewed results", icon: GraduationCap, tone: "lavender" },
+      { label: "Published results", value: countStatus("approved") + countStatus("locked"), note: "Editable while open", icon: GraduationCap, tone: "lavender" },
     ],
     classes,
     recentStudents: [],
@@ -386,7 +385,6 @@ export function DashboardPage() {
           <p className="eyebrow">AT A GLANCE</p>
           <h2>School statistics</h2>
         </div>
-        <span className="live-label"><span /> Live from Supabase</span>
       </div>
 
       <section className={`stats-grid ${profile.role === "teacher" ? "stats-grid-teacher" : ""}`}>
@@ -535,7 +533,7 @@ function statPagePath(role: UserRole, label: string) {
   if (label === "Teachers") return "/teachers";
   if (label.toLowerCase().includes("class") || label.toLowerCase().includes("subject")) return "/classes";
   if (label.includes("examination")) return "/examinations";
-  if (label === "Approved") return "/results";
+  if (label === "Published results") return "/results";
   return role === "teacher" ? "/submissions" : "/results";
 }
 

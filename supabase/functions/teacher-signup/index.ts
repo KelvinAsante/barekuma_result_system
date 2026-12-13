@@ -6,7 +6,6 @@ type SignupPayload = {
   email?: unknown;
   password?: unknown;
   full_name?: unknown;
-  staff_id?: unknown;
   gender?: unknown;
   phone?: unknown;
   academic_year_id?: unknown;
@@ -55,11 +54,8 @@ Deno.serve(async (request) => {
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const password = typeof payload.password === "string" ? payload.password : "";
   const fullName = typeof payload.full_name === "string" ? payload.full_name.trim() : "";
-  const staffId = typeof payload.staff_id === "string" ? payload.staff_id.trim() : "";
   const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
-  const gender = payload.gender === "female" || payload.gender === "male" || payload.gender === "other"
-    ? payload.gender
-    : null;
+  const gender = payload.gender === "female" || payload.gender === "male" ? payload.gender : null;
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return jsonResponse({ error: "Enter a valid email address." }, 400);
@@ -70,14 +66,11 @@ Deno.serve(async (request) => {
   if (!fullName || fullName.length > 120) {
     return jsonResponse({ error: "Enter your name (up to 120 characters)." }, 400);
   }
-  if (!staffId || staffId.length > 40) {
-    return jsonResponse({ error: "Enter your staff ID (up to 40 characters)." }, 400);
-  }
   if (phone.length > 30) {
     return jsonResponse({ error: "The phone number must be 30 characters or fewer." }, 400);
   }
-  if (payload.gender != null && gender == null) {
-    return jsonResponse({ error: "Choose a valid gender or leave it blank." }, 400);
+  if (gender == null) {
+    return jsonResponse({ error: "Choose Female or Male." }, 400);
   }
   if (!isUuid(payload.academic_year_id)) {
     return jsonResponse({ error: "The active academic year changed. Reload the form and try again." }, 409);
@@ -168,17 +161,16 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: "Could not finish setting up your pending teacher account." }, 500);
   }
 
-  const { error: detailsError } = await adminClient.from("teacher_details").insert({
+  const { data: teacherDetails, error: detailsError } = await adminClient.from("teacher_details").insert({
     profile_id: teacherId,
-    staff_id: staffId,
     gender,
     phone: phone || null,
-  });
-  if (detailsError) {
+  }).select("staff_id").single();
+  if (detailsError || !teacherDetails) {
     const cleanupError = await removeSignup(adminClient, teacherId);
     if (cleanupError) console.error("Teacher signup cleanup failed after details error:", cleanupError.message);
     return jsonResponse({
-      error: detailsError.code === "23505" ? "That staff ID is already registered." : "Could not save your teacher details.",
+      error: "Could not save your teacher details.",
     }, 400);
   }
 
@@ -214,5 +206,6 @@ Deno.serve(async (request) => {
 
   return jsonResponse({
     submitted: true,
+    staff_id: teacherDetails.staff_id,
   }, 201);
 });

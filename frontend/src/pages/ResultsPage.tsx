@@ -1,8 +1,9 @@
 import type * as ExcelJS from "exceljs";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowDownToLine, Check, ClipboardCheck, Eye, FileText, MessageSquareText, Printer, Search, Send, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDownToLine, Check, ClipboardCheck, FileText, Printer, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { buildClassSubjectTotals, type ClassSubjectScore, type ClassSubjectTotal } from "../lib/reporting";
 import { supabase } from "../lib/supabase";
 
 type ResultStatus = "draft" | "submitted" | "returned" | "approved" | "locked";
@@ -30,7 +31,7 @@ type Examination = { id: string; name: string; class_id: string; subject_id: str
 type SchoolClass = { id: string; name: string };
 type Subject = { id: string; name: string };
 type AcademicYear = { id: string; name: string };
-type SchoolTerm = { id: string; number: string };
+type SchoolTerm = { id: string; number: string; academic_year_id?: string };
 type GradeScale = { id: string; grade: string; min_mark: number; max_mark: number; remark: string; is_active: boolean };
 type ResultView = Result & { student?: Student; exam?: Examination };
 
@@ -55,12 +56,18 @@ function displayTotal(value: number | null) {
 }
 
 function statusTitle(value: ResultStatus) {
-  return value === "returned" ? "Returned" : value.charAt(0).toUpperCase() + value.slice(1);
+  if (value === "returned") return "Returned";
+  if (value === "approved") return "Published";
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export function ResultsPage() {
   const { profile } = useAuth();
   const [results, setResults] = useState<ResultView[]>([]);
+  const [classMatrixStudents, setClassMatrixStudents] = useState<Student[]>([]);
+  const [classMatrixRows, setClassMatrixRows] = useState<ClassSubjectTotal[]>([]);
+  const [classMatrixLoading, setClassMatrixLoading] = useState(false);
+  const [classMatrixError, setClassMatrixError] = useState<string | null>(null);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [years, setYears] = useState<AcademicYear[]>([]);
@@ -69,23 +76,13 @@ export function ResultsPage() {
   const [schoolName, setSchoolName] = useState("BAREKUMA D/A JHS");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const [reviewResult, setReviewResult] = useState<ResultView | null>(null);
-  const [comment, setComment] = useState("");
   const [filterStatus, setFilterStatus] = useState<ResultStatus | "">("");
   const [filterClass, setFilterClass] = useState("");
   const [filterSubject, setFilterSubject] = useState("");
   const [filterYear, setFilterYear] = useState("");
   const [filterTerm, setFilterTerm] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
-  const isHeadteacher = profile?.role === "headteacher";
-  const isReviewer = profile?.role === "headteacher" || profile?.role === "admin";
   const isTeacher = profile?.role === "teacher";
-
-  useEffect(() => {
-    if (isHeadteacher) setFilterStatus("submitted");
-  }, [isHeadteacher]);
 
   const loadResults = useCallback(async () => {
     setLoading(true);
@@ -120,22 +117,37 @@ export function ResultsPage() {
       const studentMap = new Map(((studentsResult.data ?? []) as Student[]).map((student) => [student.id, student]));
       const examRows = (examsResult.data ?? []) as Examination[];
       const examMap = new Map(examRows.map((exam) => [exam.id, exam]));
-      const classIds = [...new Set(examRows.map((exam) => exam.class_id))];
-      const subjectIds = [...new Set(examRows.map((exam) => exam.subject_id))];
-      const yearIds = [...new Set(examRows.map((exam) => exam.academic_year_id))];
-      const termIds = [...new Set(examRows.map((exam) => exam.term_id))];
-      const [classResult, subjectResult, yearResult, termResult] = await Promise.all([
-        classIds.length ? supabase.from("classes").select("id, name").in("id", classIds) : Promise.resolve({ data: [], error: null }),
-        subjectIds.length ? supabase.from("subjects").select("id, name").in("id", subjectIds) : Promise.resolve({ data: [], error: null }),
-        yearIds.length ? supabase.from("academic_years").select("id, name").in("id", yearIds) : Promise.resolve({ data: [], error: null }),
-        termIds.length ? supabase.from("terms").select("id, number").in("id", termIds) : Promise.resolve({ data: [], error: null }),
-      ]);
-      const metadataError = classResult.error ?? subjectResult.error ?? yearResult.error ?? termResult.error;
-      if (metadataError) throw new Error(metadataError.message);
-      setClasses((classResult.data ?? []) as SchoolClass[]);
-      setSubjects((subjectResult.data ?? []) as Subject[]);
-      setYears((yearResult.data ?? []) as AcademicYear[]);
-      setTerms((termResult.data ?? []) as SchoolTerm[]);
+      if (profile?.role === "admin") {
+        const [classResult, subjectResult, yearResult, termResult] = await Promise.all([
+          supabase.from("classes").select("id, name").order("display_order"),
+          supabase.from("subjects").select("id, name").order("name"),
+          supabase.from("academic_years").select("id, name").order("starts_on", { ascending: false, nullsFirst: false }),
+          supabase.from("terms").select("id, number, academic_year_id").order("number"),
+        ]);
+        const metadataError = classResult.error ?? subjectResult.error ?? yearResult.error ?? termResult.error;
+        if (metadataError) throw new Error(metadataError.message);
+        setClasses((classResult.data ?? []) as SchoolClass[]);
+        setSubjects((subjectResult.data ?? []) as Subject[]);
+        setYears((yearResult.data ?? []) as AcademicYear[]);
+        setTerms((termResult.data ?? []) as SchoolTerm[]);
+      } else {
+        const classIds = [...new Set(examRows.map((exam) => exam.class_id))];
+        const subjectIds = [...new Set(examRows.map((exam) => exam.subject_id))];
+        const yearIds = [...new Set(examRows.map((exam) => exam.academic_year_id))];
+        const termIds = [...new Set(examRows.map((exam) => exam.term_id))];
+        const [classResult, subjectResult, yearResult, termResult] = await Promise.all([
+          classIds.length ? supabase.from("classes").select("id, name").in("id", classIds) : Promise.resolve({ data: [], error: null }),
+          subjectIds.length ? supabase.from("subjects").select("id, name").in("id", subjectIds) : Promise.resolve({ data: [], error: null }),
+          yearIds.length ? supabase.from("academic_years").select("id, name").in("id", yearIds) : Promise.resolve({ data: [], error: null }),
+          termIds.length ? supabase.from("terms").select("id, number").in("id", termIds) : Promise.resolve({ data: [], error: null }),
+        ]);
+        const metadataError = classResult.error ?? subjectResult.error ?? yearResult.error ?? termResult.error;
+        if (metadataError) throw new Error(metadataError.message);
+        setClasses((classResult.data ?? []) as SchoolClass[]);
+        setSubjects((subjectResult.data ?? []) as Subject[]);
+        setYears((yearResult.data ?? []) as AcademicYear[]);
+        setTerms((termResult.data ?? []) as SchoolTerm[]);
+      }
       setResults(rows.map((row) => ({ ...row, student: studentMap.get(row.student_id), exam: examMap.get(row.examination_id) })));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load examination results.");
@@ -147,11 +159,83 @@ export function ResultsPage() {
 
   useEffect(() => { void loadResults(); }, [loadResults]);
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4200);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+    if (profile?.role !== "admin" || !filterClass || !filterYear || !filterTerm) {
+      setClassMatrixStudents([]);
+      setClassMatrixRows([]);
+      setClassMatrixError(null);
+      setClassMatrixLoading(false);
+      return;
+    }
 
+    let cancelled = false;
+    async function loadClassMatrix() {
+      setClassMatrixLoading(true);
+      setClassMatrixError(null);
+      try {
+        const enrollmentResponse = await supabase
+          .from("student_enrollments")
+          .select("student_id")
+          .eq("class_id", filterClass)
+          .eq("academic_year_id", filterYear)
+          .is("ended_on", null);
+        if (enrollmentResponse.error) throw new Error(enrollmentResponse.error.message);
+        const studentIds = [...new Set((enrollmentResponse.data ?? []).map((row) => row.student_id))];
+        const [studentResponse, examResponse] = await Promise.all([
+          studentIds.length
+            ? supabase.from("students").select("id, student_id, first_name, middle_name, surname").in("id", studentIds)
+            : Promise.resolve({ data: [], error: null }),
+          supabase.from("examinations")
+            .select("id, subject_id")
+            .eq("class_id", filterClass)
+            .eq("academic_year_id", filterYear)
+            .eq("term_id", filterTerm),
+        ]);
+        const lookupError = studentResponse.error ?? examResponse.error;
+        if (lookupError) throw new Error(lookupError.message);
+        const studentRows = (studentResponse.data ?? []) as Student[];
+        const examRows = (examResponse.data ?? []) as { id: string; subject_id: string }[];
+        const examIds = examRows.map((exam) => exam.id);
+        const subjectByExam = new Map(examRows.map((exam) => [exam.id, exam.subject_id]));
+        const resultResponse = examIds.length
+          ? await supabase.from("examination_results")
+            .select("student_id, examination_id, overall_total, updated_at")
+            .in("examination_id", examIds)
+            .in("status", ["approved", "locked"])
+            .not("overall_total", "is", null)
+            .order("updated_at", { ascending: false })
+          : { data: [], error: null };
+        if (resultResponse.error) throw new Error(resultResponse.error.message);
+        const classScores: ClassSubjectScore[] = ((resultResponse.data ?? []) as {
+          student_id: string;
+          examination_id: string;
+          overall_total: number | null;
+        }[]).map((result) => ({
+          studentId: result.student_id,
+          subjectId: subjectByExam.get(result.examination_id) ?? "",
+          total: result.overall_total == null ? null : Number(result.overall_total),
+        }));
+        const rows = buildClassSubjectTotals(
+          studentRows.map((student) => student.id),
+          subjects.map((subject) => subject.id),
+          classScores,
+        );
+        if (!cancelled) {
+          setClassMatrixStudents(studentRows);
+          setClassMatrixRows(rows);
+        }
+      } catch (matrixLoadError) {
+        if (!cancelled) {
+          setClassMatrixError(matrixLoadError instanceof Error ? matrixLoadError.message : "Could not load class totals.");
+          setClassMatrixStudents([]);
+          setClassMatrixRows([]);
+        }
+      } finally {
+        if (!cancelled) setClassMatrixLoading(false);
+      }
+    }
+    void loadClassMatrix();
+    return () => { cancelled = true; };
+  }, [filterClass, filterTerm, filterYear, profile?.role, subjects]);
   const classMap = useMemo(() => new Map(classes.map((item) => [item.id, item.name])), [classes]);
   const subjectMap = useMemo(() => new Map(subjects.map((item) => [item.id, item.name])), [subjects]);
   const yearMap = useMemo(() => new Map(years.map((item) => [item.id, item.name])), [years]);
@@ -168,8 +252,8 @@ export function ResultsPage() {
       && (!filterTerm || exam?.term_id === filterTerm)
       && (!studentSearch.trim() || studentName.includes(studentSearch.trim().toLocaleLowerCase()));
   });
-  const pendingCount = results.filter((result) => result.status === "submitted").length;
-  const approvedCount = results.filter((result) => result.status === "approved").length;
+  const pendingCount = results.filter((result) => result.status === "draft" || result.status === "returned").length;
+  const approvedCount = results.filter((result) => result.status === "approved" || result.status === "locked").length;
 
   async function exportResults() {
     setError(null);
@@ -251,40 +335,12 @@ export function ResultsPage() {
     }
   }
 
-  async function review(decision: "approve" | "return", event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    if (!reviewResult) return;
-    if (decision === "approve" && !window.confirm(`Approve results for ${reviewResult.student?.surname ?? "this student"}?`)) return;
-    if (decision === "return" && !comment.trim()) {
-      setError("Enter a clear correction note before returning these results.");
-      return;
-    }
-    setError(null);
-    setBusyId(reviewResult.id);
-    try {
-      const { error: reviewError } = await supabase.rpc("review_result", {
-        target_result_id: reviewResult.id,
-        decision,
-        reviewer_comment: decision === "return" ? comment.trim() : null,
-      });
-      if (reviewError) throw new Error(reviewError.message);
-      setToast(decision === "approve" ? "Result approved." : "Result returned to the teacher with your note.");
-      setReviewResult(null);
-      setComment("");
-      await loadResults();
-    } catch (reviewError) {
-      setError(reviewError instanceof Error ? reviewError.message : "Could not review this result.");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   if (!profile) return null;
 
   return (
     <section className="results-page">
       <div className="page-heading-row catalog-heading">
-        <div><p className="eyebrow">{isReviewer ? "RESULT REVIEW" : isTeacher ? "TEACHER WORKSPACE" : "ASSESSMENT RECORDS"}</p><h1>{isReviewer ? "Review results" : isTeacher ? "My submissions" : "Results"}</h1><p className="page-date">{isReviewer ? "Check submitted marks and approve them or return them with correction notes." : "View the progress and outcome of examination mark submissions."}</p></div>
+        <div><p className="eyebrow">{isTeacher ? "TEACHER WORKSPACE" : "ASSESSMENT RECORDS"}</p><h1>{isTeacher ? "My results" : "Results"}</h1><p className="page-date">View published results and the status of marks still being entered.</p></div>
       </div>
       <div className="results-print-heading">
         <h1>{schoolName}</h1><h2>SCHOOL-BASED ASSESSMENT CUMULATIVE RECORD</h2>
@@ -292,31 +348,63 @@ export function ResultsPage() {
         <p>Generated {new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(new Date())} · {filteredResults.length} result records</p>
         <p>Prepared by: {profile.full_name}</p>
       </div>
-      {toast && <div className="student-toast" role="status"><Check size={16} />{toast}</div>}
       {error && <div className="students-error catalog-error" role="alert"><div><strong>Results workflow</strong><p>{error}</p></div><button className="button button-outline" onClick={() => { setError(null); void loadResults(); }}>Retry</button></div>}
 
       <div className="exam-summary">
-        <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-gold"><ClipboardCheck size={18} /></span><div><span>{isHeadteacher ? "Awaiting review" : "Submitted"}</span><strong>{loading ? "—" : pendingCount}</strong></div></article>
-        <article className="student-summary-card"><span className="student-summary-icon"><Check size={18} /></span><div><span>Approved</span><strong>{loading ? "—" : approvedCount}</strong></div></article>
+        <article className="student-summary-card"><span className="student-summary-icon student-summary-icon-gold"><ClipboardCheck size={18} /></span><div><span>Draft or returned</span><strong>{loading ? "—" : pendingCount}</strong></div></article>
+        <article className="student-summary-card"><span className="student-summary-icon"><Check size={18} /></span><div><span>Published</span><strong>{loading ? "—" : approvedCount}</strong></div></article>
         <article className="student-summary-card exam-year-card"><span className="student-summary-icon student-summary-icon-lilac"><FileText size={17} /></span><div><span>Results listed</span><strong>{loading ? "—" : results.length}{results.length === 500 ? "+" : ""}</strong></div></article>
       </div>
-      {isReviewer && <div className="exam-tip"><Eye size={16} /><span>Approval publishes each complete result and calculates competition positions for approved students in the same class, subject, academic year and term. Returned results go back to the assigned teacher with your correction note.</span></div>}
-
       <div className="panel results-panel">
         <div className="students-toolbar">
           <div className="students-toolbar-title"><div><p className="eyebrow">RESULT REGISTER</p><h2>SBA cumulative results</h2></div><span className="record-count">{filteredResults.length} shown</span></div>
           <div className="results-toolbar-actions">
             <label className="student-search"><Search size={15} /><input type="search" value={studentSearch} placeholder="Search student" aria-label="Search results by student" onChange={(event) => setStudentSearch(event.target.value)} /></label>
             <div className="student-filters exam-filters">
-              <label className="select-filter"><select aria-label="Filter by academic year" value={filterYear} onChange={(event) => setFilterYear(event.target.value)}><option value="">All academic years</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-              <label className="select-filter"><select aria-label="Filter by term" value={filterTerm} onChange={(event) => setFilterTerm(event.target.value)}><option value="">All terms</option>{terms.map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}</select></label>
+              <label className="select-filter"><select aria-label="Filter by academic year" value={filterYear} onChange={(event) => { setFilterYear(event.target.value); setFilterTerm(""); }}><option value="">All academic years</option>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+              <label className="select-filter"><select aria-label="Filter by term" value={filterTerm} onChange={(event) => setFilterTerm(event.target.value)}><option value="">All terms</option>{terms.filter((term) => !filterYear || !term.academic_year_id || term.academic_year_id === filterYear).map((term) => <option key={term.id} value={term.id}>{termTitle(term.number)}</option>)}</select></label>
               <label className="select-filter"><select aria-label="Filter by class" value={filterClass} onChange={(event) => setFilterClass(event.target.value)}><option value="">All classes</option>{classes.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>)}</select></label>
               <label className="select-filter"><select aria-label="Filter by subject" value={filterSubject} onChange={(event) => setFilterSubject(event.target.value)}><option value="">All subjects</option>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></label>
-              <label className="select-filter"><select aria-label="Filter results by status" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as ResultStatus | "")}><option value="">All statuses</option><option value="submitted">Submitted</option><option value="returned">Returned</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="locked">Locked</option></select></label>
+              <label className="select-filter"><select aria-label="Filter results by status" value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as ResultStatus | "")}><option value="">All statuses</option><option value="returned">Returned</option><option value="approved">Published</option><option value="draft">Draft</option><option value="locked">Locked</option></select></label>
             </div>
             <div className="results-export-actions"><button className="button button-outline" disabled={loading || !filteredResults.length} onClick={() => window.print()}><Printer size={14} /> Print</button><button className="button button-outline" disabled={loading || !filteredResults.length} onClick={() => void exportResults()}><ArrowDownToLine size={14} /> Excel</button></div>
           </div>
         </div>
+        {!isTeacher && (
+          <section className="class-results-matrix" aria-labelledby="class-results-matrix-title">
+            <div className="class-results-matrix-heading">
+              <div><p className="eyebrow">CLASS PERFORMANCE</p><h3 id="class-results-matrix-title">Subject totals and class position</h3></div>
+              <span className="record-count">{classMatrixRows.filter((row) => row.position !== null).length} ranked</span>
+            </div>
+            {!filterClass || !filterYear || !filterTerm
+              ? <p className="class-results-matrix-message">Select an academic year, term, and class above to view the class subject totals.</p>
+              : classMatrixError
+                ? <p className="class-results-matrix-error" role="alert">{classMatrixError}</p>
+                : <div className="table-scroll class-results-matrix-scroll">
+                  <table className="simple-table class-results-matrix-table">
+                    <thead><tr><th>No.</th><th>Student</th>{subjects.map((subject) => <th key={subject.id}>{subject.name}<small>/ 100</small></th>)}<th>Total of subjects<small>/ {subjects.length * 100}</small></th><th>Position</th><th>Subjects published</th></tr></thead>
+                    <tbody>
+                      {classMatrixLoading
+                        ? Array.from({ length: 4 }, (_, index) => <tr key={index}><td colSpan={subjects.length + 5}><span className="student-row-skeleton" /></td></tr>)
+                        : classMatrixRows.length
+                          ? classMatrixRows.map((row, index) => {
+                            const student = classMatrixStudents.find((item) => item.id === row.studentId);
+                            return <tr key={row.studentId}>
+                              <td>{index + 1}</td>
+                              <td><strong>{student ? `${student.surname}, ${student.first_name}${student.middle_name ? ` ${student.middle_name}` : ""}` : "Student"}</strong><small className="results-student-id">{student?.student_id ?? ""}</small></td>
+                              {subjects.map((subject) => <td key={subject.id}>{displayTotal(row.subjectTotals[subject.id] ?? null)}</td>)}
+                              <td><strong className="results-total">{displayTotal(row.total)}</strong></td>
+                              <td><strong className="class-results-position">{positionLabel(row.position)}</strong></td>
+                              <td>{row.publishedSubjectCount} / {subjects.length}</td>
+                            </tr>;
+                          })
+                          : <tr><td colSpan={subjects.length + 5}><div className="students-empty"><strong>No students enrolled in this class and year</strong><p>Active class enrolments will appear here.</p></div></td></tr>}
+                    </tbody>
+                  </table>
+                </div>}
+            {!classMatrixError && filterClass && filterYear && filterTerm && <p className="class-results-matrix-message">Class totals sum each student’s published subject marks. Students missing any subject result are shown with a partial total and no position; ties share a position.</p>}
+          </section>
+        )}
         <div className="table-scroll">
           <table className="simple-table results-table sba-results-table">
             <thead><tr><th>No.</th><th>Student</th><th>Individual<br />Test / 15</th><th>Group<br />Work / 15</th><th>Class<br />Test / 15</th><th>Project<br />/ 15</th><th>SBA Total<br />/ 60</th><th>SBA Converted<br />/ 50</th><th>End of Term<br />Exams / 100</th><th>Exam Converted<br />/ 50</th><th>Overall Total<br />50 + 50</th><th>Position</th><th>Grade</th><th>Class · Subject</th><th>Academic year · Term</th><th>Status</th><th>Action</th></tr></thead>
@@ -334,36 +422,17 @@ export function ResultsPage() {
                     <td><span className="exam-detail">{classMap.get(result.exam?.class_id ?? "") ?? "Class"}<small>{subjectMap.get(result.exam?.subject_id ?? "") ?? "Subject"}</small></span></td>
                     <td><span className="exam-detail">{yearMap.get(result.exam?.academic_year_id ?? "") ?? "Academic year"}<small>{termMap.get(result.exam?.term_id ?? "") ?? "Term"}</small></span></td>
                     <td><span className={`status-badge status-result-${result.status}`}>{statusTitle(result.status)}</span>{result.status === "returned" && result.review_comment && <small className="returned-comment">{result.review_comment}</small>}</td>
-                    <td>{isReviewer && result.status === "submitted"
-                      ? <button className="exam-action" disabled={busyId === result.id} onClick={() => { setReviewResult(result); setComment(""); setError(null); }}><Eye size={13} /> Review</button>
-                      : isTeacher && result.status === "returned" && result.exam?.status === "open"
-                        ? <Link className="exam-enter-link" to={`/examinations/${result.examination_id}/marks`}>Correct marks <MessageSquareText size={13} /></Link>
-                        : <span className="exam-no-action">—</span>}</td>
+                    <td>{isTeacher && result.status !== "locked" && result.exam?.status === "open"
+                      ? <Link className="exam-enter-link" to={`/examinations/${result.examination_id}/marks`}>Edit marks</Link>
+                      : <span className="exam-no-action">—</span>}</td>
                   </tr>
-                )) : <tr><td colSpan={17}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>{error ? "Results unavailable" : filterStatus ? `No ${statusTitle(filterStatus).toLowerCase()} results found` : isHeadteacher ? "No results awaiting review" : "No results to display"}</strong><p>{filterStatus ? "Choose another status filter to view other result records." : isHeadteacher ? "Teacher submissions will appear here after they submit a complete class register." : "Examination result records will appear here as teachers save or submit marks."}</p></div></td></tr>}
+                ))                 : <tr><td colSpan={17}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>{error ? "Results unavailable" : filterStatus ? `No ${statusTitle(filterStatus).toLowerCase()} results found` : "No results to display"}</strong><p>{filterStatus ? "Choose another status filter to view other result records." : "Results appear here as teachers save and publish marks."}</p></div></td></tr>}
             </tbody>
           </table>
         </div>
         <div className="exam-table-footer"><span>Result records are limited to the latest 500 submissions.</span><button className="pagination-button" onClick={() => void loadResults()} disabled={loading}><ClipboardCheck size={13} /> Refresh</button></div>
       </div>
       <div className="results-print-signatures"><span>Class teacher signature: __________________________</span><span>Headteacher signature: __________________________</span></div>
-
-      {reviewResult && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busyId) setReviewResult(null); }}>
-          <section className="student-modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-result-title">
-            <header className="modal-header"><div><p className="eyebrow">AUTHORIZED RESULT REVIEW</p><h2 id="review-result-title">{reviewResult.student ? `${reviewResult.student.surname}, ${reviewResult.student.first_name}` : "Review result"}</h2><p>{reviewResult.exam?.name ?? "Examination"} · {classMap.get(reviewResult.exam?.class_id ?? "") ?? "Class"} · {subjectMap.get(reviewResult.exam?.subject_id ?? "") ?? "Subject"}</p></div><button className="modal-close" aria-label="Close dialog" disabled={Boolean(busyId)} onClick={() => setReviewResult(null)}><X size={19} /></button></header>
-            <div className="review-total"><span>Overall total</span><strong>{displayTotal(reviewResult.overall_total)} <small>/ 100</small></strong></div>
-            <div className="review-actions">
-              <button className="button button-primary" disabled={Boolean(busyId)} onClick={() => void review("approve")}><Check size={15} /> Approve result</button>
-              <form className="review-return-form" onSubmit={(event) => void review("return", event)}>
-                <label className="form-field"><span>Correction note <b>*</b></span><textarea required maxLength={1000} rows={3} placeholder="Explain what the teacher needs to correct…" value={comment} onChange={(event) => setComment(event.target.value)} /></label>
-                <button className="button button-outline" type="submit" disabled={Boolean(busyId) || !comment.trim()}><Send size={14} /> {busyId === reviewResult.id ? "Sending…" : "Return for correction"}</button>
-              </form>
-            </div>
-            {error && <div className="form-alert form-alert-error" role="alert">{error}</div>}
-          </section>
-        </div>
-      )}
     </section>
   );
 }

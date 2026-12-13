@@ -68,11 +68,8 @@ Deno.serve(async (request) => {
 
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const fullName = typeof payload.full_name === "string" ? payload.full_name.trim() : "";
-  const staffId = typeof payload.staff_id === "string" ? payload.staff_id.trim() : "";
   const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
-  const gender = payload.gender === "female" || payload.gender === "male" || payload.gender === "other"
-    ? payload.gender
-    : null;
+  const gender = payload.gender === "female" || payload.gender === "male" ? payload.gender : null;
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return jsonResponse({ error: "Enter a valid teacher email address." }, 400);
@@ -80,14 +77,11 @@ Deno.serve(async (request) => {
   if (!fullName || fullName.length > 120) {
     return jsonResponse({ error: "Enter the teacher’s name (up to 120 characters)." }, 400);
   }
-  if (!staffId || staffId.length > 40) {
-    return jsonResponse({ error: "Enter a staff ID (up to 40 characters)." }, 400);
-  }
   if (phone.length > 30) {
     return jsonResponse({ error: "The phone number must be 30 characters or fewer." }, 400);
   }
-  if (payload.gender != null && gender == null) {
-    return jsonResponse({ error: "Choose a valid gender or leave it blank." }, 400);
+  if (gender == null) {
+    return jsonResponse({ error: "Choose Female or Male." }, 400);
   }
 
   const randomBytes = new Uint8Array(24);
@@ -123,19 +117,16 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: "Could not finish setting up the teacher profile." }, 500);
   }
 
-  const { error: saveDetailsError } = await client.from("teacher_details").insert({
+  const { data: teacherDetails, error: saveDetailsError } = await client.from("teacher_details").insert({
     profile_id: createdUser.id,
-    staff_id: staffId,
     gender,
     phone: phone || null,
-  });
-  if (saveDetailsError) {
+  }).select("staff_id").single();
+  if (saveDetailsError || !teacherDetails) {
     const cleanupError = await removeCreatedTeacher(client, createdUser.id);
     if (cleanupError) console.error("Teacher cleanup failed after staff details error:", cleanupError.message);
     return jsonResponse({
-      error: saveDetailsError.code === "23505"
-        ? "That staff ID is already in use."
-        : "Could not save teacher staff details.",
+      error: "Could not save teacher staff details.",
     }, 400);
   }
 
@@ -144,7 +135,7 @@ Deno.serve(async (request) => {
     action: "TEACHER_CREATED",
     entity_type: "Teacher",
     entity_id: createdUser.id,
-    details: { email, staff_id: staffId },
+    details: { email, staff_id: teacherDetails.staff_id },
   });
   if (auditError) {
     const cleanupError = await removeCreatedTeacher(client, createdUser.id);
@@ -153,7 +144,7 @@ Deno.serve(async (request) => {
   }
 
   return jsonResponse({
-    teacher: { id: createdUser.id, email, full_name: fullName, staff_id: staffId },
+    teacher: { id: createdUser.id, email, full_name: fullName, staff_id: teacherDetails.staff_id },
     temporaryPassword,
   }, 201);
 });

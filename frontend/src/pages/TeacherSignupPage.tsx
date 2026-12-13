@@ -14,7 +14,7 @@ type RegistrationOption = {
   subject_code: string;
 };
 
-type TeacherSignupResponse = { submitted: boolean };
+type TeacherSignupResponse = { submitted: boolean; staff_id: string };
 
 function optionKey(option: Pick<RegistrationOption, "class_id" | "subject_id">) {
   return `${option.class_id}:${option.subject_id}`;
@@ -26,7 +26,7 @@ export function TeacherSignupPage() {
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [staffId, setStaffId] = useState("");
+  const [generatedStaffId, setGeneratedStaffId] = useState("");
   const [phone, setPhone] = useState("");
   const [gender, setGender] = useState("");
   const [password, setPassword] = useState("");
@@ -94,9 +94,8 @@ export function TeacherSignupPage() {
         body: {
           full_name: name.trim(),
           email: email.trim(),
-          staff_id: staffId.trim(),
           phone: phone.trim() || null,
-          gender: gender || null,
+          gender,
           password,
           academic_year_id: options[0].academic_year_id,
           assignments,
@@ -113,6 +112,7 @@ export function TeacherSignupPage() {
         throw new Error(message);
       }
       if (!data?.submitted) throw new Error("The registration could not be completed. Please try again.");
+      setGeneratedStaffId(data.staff_id);
       setSubmitted(true);
     } catch (signupError) {
       setError(signupError instanceof Error ? signupError.message : "Could not submit your registration.");
@@ -129,7 +129,7 @@ export function TeacherSignupPage() {
           <span className="signup-success-icon"><Check size={23} /></span>
           <p className="eyebrow">REGISTRATION SUBMITTED</p>
           <h1>Thank you, {name.trim().split(/\s+/)[0]}.</h1>
-          <p>Your teacher account and requested teaching assignments are waiting for administrator approval. You can sign in after the administrator activates your account.</p>
+          <p>Your staff ID is <strong>{generatedStaffId}</strong>. Your teacher account and requested teaching assignments are waiting for administrator approval. You can sign in after the administrator activates your account.</p>
           <Link className="button button-primary" to="/login">Back to sign in</Link>
         </section>
       </main>
@@ -157,11 +157,8 @@ export function TeacherSignupPage() {
               <span>Email address <b>*</b></span>
               <div className="signup-input-wrap"><Mail size={15} /><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></div>
             </label>
-            <div className="form-grid">
-              <label className="form-field"><span>Staff ID <b>*</b></span><input required maxLength={40} value={staffId} onChange={(event) => setStaffId(event.target.value)} /></label>
-              <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
-            </div>
-            <label className="form-field"><span>Gender <small>(optional)</small></span><select value={gender} onChange={(event) => setGender(event.target.value)}><option value="">Prefer not to say</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
+            <label className="form-field"><span>Phone</span><input type="tel" maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+            <label className="form-field"><span>Gender <b>*</b></span><select required value={gender} onChange={(event) => setGender(event.target.value)}><option value="">Choose gender</option><option value="female">Female</option><option value="male">Male</option></select></label>
           </div>
 
           <section className="signup-assignments" aria-labelledby="signup-assignments-title">

@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Plus,
   Search,
   SlidersHorizontal,
@@ -19,7 +20,8 @@ import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 
 type StudentStatus = "active" | "withdrawn" | "transferred" | "inactive" | "completed";
-type Gender = "female" | "male" | "other";
+type Gender = "female" | "male";
+type RecordedGender = Gender | "other";
 type SchoolClass = { id: string; name: string };
 type Student = {
   id: string;
@@ -27,7 +29,7 @@ type Student = {
   first_name: string;
   middle_name: string | null;
   surname: string;
-  gender: Gender;
+  gender: RecordedGender;
   date_of_admission: string | null;
   guardian_phone: string | null;
   status: StudentStatus;
@@ -485,7 +487,6 @@ function RegisterStudentDialog({
                 <option value="">Choose gender</option>
                 <option value="female">Female</option>
                 <option value="male">Male</option>
-                <option value="other">Other</option>
               </select>
             </label>
           </div>
@@ -511,6 +512,7 @@ function RegisterStudentDialog({
 }
 
 type TeacherRosterAssignment = { class_id: string; subject_id: string };
+type TeacherRosterOpenExam = { id: string; name: string; subjectName: string };
 type TeacherRosterClass = { id: string; name: string; subjects: string[]; studentCount: number };
 type TeacherRosterStudent = Pick<Student, "id" | "student_id" | "first_name" | "middle_name" | "surname" | "gender" | "status">;
 
@@ -524,6 +526,7 @@ function TeacherStudentDirectory() {
   const requestedClassId = searchParams.get("classId") ?? "";
   const [classes, setClasses] = useState<TeacherRosterClass[]>([]);
   const [students, setStudents] = useState<TeacherRosterStudent[]>([]);
+  const [openExams, setOpenExams] = useState<TeacherRosterOpenExam[]>([]);
   const [selectedClass, setSelectedClass] = useState<TeacherRosterClass | null>(null);
   const [yearName, setYearName] = useState("");
   const [search, setSearch] = useState("");
@@ -534,6 +537,7 @@ function TeacherStudentDirectory() {
     setLoading(true);
     setError(null);
     setStudents([]);
+    setOpenExams([]);
     setSelectedClass(null);
     try {
       const { data: year, error: yearError } = await supabase.from("academic_years")
@@ -576,14 +580,32 @@ function TeacherStudentDirectory() {
       if (!requestedClass) return;
       setSelectedClass(requestedClass);
       const studentIds = enrollments.filter((item) => item.class_id === requestedClass.id).map((item) => item.student_id);
-      if (!studentIds.length) return;
-      const { data: studentRows, error: studentsError } = await supabase.from("students")
-        .select("id, student_id, first_name, middle_name, surname, gender, status")
-        .in("id", studentIds)
-        .order("surname")
-        .order("first_name");
-      if (studentsError) throw new Error(studentsError.message);
-      setStudents((studentRows ?? []) as TeacherRosterStudent[]);
+      const assignedSubjectIds = [...new Set(assignments
+        .filter((item) => item.class_id === requestedClass.id)
+        .map((item) => item.subject_id))];
+      const [examsResult, studentsResult] = await Promise.all([
+        supabase.from("examinations")
+          .select("id, name, subject_id")
+          .eq("class_id", requestedClass.id)
+          .eq("academic_year_id", year.id)
+          .eq("status", "open")
+          .in("subject_id", assignedSubjectIds),
+        studentIds.length
+          ? supabase.from("students")
+            .select("id, student_id, first_name, middle_name, surname, gender, status")
+            .in("id", studentIds)
+            .order("surname")
+            .order("first_name")
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (examsResult.error) throw new Error(examsResult.error.message);
+      if (studentsResult.error) throw new Error(studentsResult.error.message);
+      setOpenExams((examsResult.data ?? []).map((exam) => ({
+        id: exam.id,
+        name: exam.name,
+        subjectName: subjectNames.get(exam.subject_id) ?? "Subject",
+      })));
+      setStudents((studentsResult.data ?? []) as TeacherRosterStudent[]);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load your class register.");
       setClasses([]);
@@ -621,6 +643,14 @@ function TeacherStudentDirectory() {
             <Link className="teacher-roster-back" to="/classes"><ArrowLeft size={16} /> My classes</Link>
             <label className="student-search teacher-roster-search"><Search size={15} /><input value={search} placeholder="Search students" aria-label="Search students by name" onChange={(event) => setSearch(event.target.value)} /><kbd>Ctrl K</kbd></label>
             <span className="record-count">{filteredStudents.length} students</span>
+          </div>
+          <div className="teacher-roster-exams">
+            <div className="teacher-roster-exams-heading"><ClipboardCheck size={16} /><strong>Open examinations</strong></div>
+            {openExams.length ? <div className="teacher-roster-exam-links">
+              {openExams.map((exam) => <Link className="teacher-open-exam" to={`/examinations/${exam.id}/marks`} key={exam.id}>
+                <span>{exam.name}</span><small>{exam.subjectName}</small><ChevronRight size={15} />
+              </Link>)}
+            </div> : <p>No open examinations for this class.</p>}
           </div>
           <div className="teacher-roster-list">
             {filteredStudents.length ? filteredStudents.map((student, index) => <article className="teacher-roster-student" key={student.id}>

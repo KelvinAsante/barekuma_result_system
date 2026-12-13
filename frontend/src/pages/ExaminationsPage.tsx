@@ -236,13 +236,6 @@ export function ExaminationsPage() {
         </article>
       </div>
 
-      {isTeacher && (
-        <div className="exam-tip">
-          <ClipboardCheck size={16} />
-          <span>Only examinations for classes and subjects assigned to you are shown. Mark entry is available while an examination and its term are open.</span>
-        </div>
-      )}
-
       <div className="panel exam-list-panel">
         <div className="students-toolbar">
           <div className="students-toolbar-title">
