@@ -320,7 +320,11 @@ export function DashboardPage() {
     : profile.role === "headteacher"
       ? "School review overview"
       : "School overview";
-  const actionLink = profile.role === "teacher" ? "/examinations" : "/results";
+  const actionLink = profile.role === "teacher"
+    ? "/examinations"
+    : profile.role === "admin"
+      ? "/reports"
+      : "/results";
   const actionText = profile.role === "teacher" ? "Enter marks" : profile.role === "headteacher" ? "Review results" : "Manage results";
   const activityTitle = profile.role === "teacher"
     ? "Your submissions"

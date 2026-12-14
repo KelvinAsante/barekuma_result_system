@@ -40,6 +40,10 @@ The backend is Supabase-native: Supabase Auth manages users and sessions, and Su
 
    Restart Vite after changing environment variables.    The frontend includes sign-in and password recovery, a Supabase-backed dashboard, student/class/year setup, teacher and report pages, and the examination workflow. Administrators create one SBA examination for each class, subject, academic year, and term; class and subject selections are optional and default to all active classes and subjects. Each subject register lists all enrolled students in that class. Assigned teachers' five raw marks autosave, can be imported from and exported to the system-generated Excel workbook, and can be submitted as complete class registers. Submission publishes results immediately; teachers may correct published marks while both the examination and term remain open. The database calculates the SBA conversion, examination conversion, and overall total; complete results are ranked immediately within their class, subject, academic year, and term, while incomplete results have no position. Configured grades are displayed from the overall total. Admin reports include school and class leaderboards, printable class rankings, and editable per-student terminal report cards. Admins can permanently delete a student and their enrolments only if no examination results exist; student result history is preserved.
 
+## Deploy the frontend to Vercel
+
+Set the Vercel project's **Root Directory** to `frontend`, with build command `npm run build` and output directory `dist`. The `frontend/vercel.json` rewrite sends direct route requests back to the React app, so refreshing or opening paths such as `/teachers` does not return Vercel's 404 page.
+
 The publishable key is intended for client applications; RLS is what protects school data. Never put a `service_role` or secret key in frontend code, source control, or a public environment variable. This project does not need a Supabase service-role key in the browser.
 
 ## Teacher accounts and first sign-in

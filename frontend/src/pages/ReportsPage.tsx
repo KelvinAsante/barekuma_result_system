@@ -592,7 +592,6 @@ export function ReportsPage() {
                 </tr>) : <tr><td colSpan={selectedMatrix.subjects.length + 3}><div className="students-empty"><span className="empty-icon"><FileText size={20} /></span><strong>{studentSearch.trim() ? "No students match this search" : selectedMatrix.studentCount ? "No published subject results for this period" : "No students enrolled in this class"}</strong><p>{studentSearch.trim() ? "Try another student name or ID." : selectedMatrix.studentCount ? "Published subject marks will appear here when teachers submit results." : "Enrol students in this class and academic year to build its report."}</p></div></td></tr>}</tbody>
             </table>
           </div>}
-        <div className="exam-table-footer"><span>Subject values use the latest published result for each student and subject. Overall totals sum available subjects; positions are assigned when all listed subjects have published marks, with ties sharing a position.</span></div>
       </div>
       {reportStudent && (
         <ReportCardDialog
